@@ -16,6 +16,8 @@ import {
   DailySummaryRepository,
   ChatRepository,
   SettingsRepository,
+  ProductivityRepository,
+  AuditRepository,
 } from "@/core/repositories";
 
 // Services
@@ -25,6 +27,8 @@ import { DashboardService } from "./dashboard-service";
 import { DailySummaryService } from "./daily-summary-service";
 import { ChatService } from "./chat-service";
 import { SettingsService } from "./settings-service";
+import { ProductivityService } from "./productivity-service";
+import { BackupService } from "./backup-service";
 
 /** Shared database connection. */
 const db = getDb();
@@ -36,12 +40,17 @@ const achievementRepo = new AchievementRepository(db);
 const dailySummaryRepo = new DailySummaryRepository(db);
 const chatRepo = new ChatRepository(db);
 const settingsRepo = new SettingsRepository(db);
+const productivityRepo = new ProductivityRepository(db);
+const auditRepo = new AuditRepository(db);
 
 // ── Services ──
 
-export const projectService = new ProjectService(projectRepo, taskRepo);
-export const taskService = new TaskService(taskRepo, projectRepo);
+export const projectService = new ProjectService(projectRepo, taskRepo, auditRepo);
+export const taskService = new TaskService(taskRepo, projectRepo, achievementRepo, auditRepo);
 export const dashboardService = new DashboardService(taskRepo, projectRepo, achievementRepo, dailySummaryRepo);
-export const dailySummaryService = new DailySummaryService(dailySummaryRepo);
+export const dailySummaryService = new DailySummaryService(dailySummaryRepo, achievementRepo, auditRepo);
 export const chatService = new ChatService(chatRepo);
-export const settingsService = new SettingsService(settingsRepo);
+export const settingsService = new SettingsService(settingsRepo, auditRepo);
+export const productivityService = new ProductivityService(productivityRepo, projectRepo, taskRepo, auditRepo);
+export const backupService = new BackupService(settingsService);
+export { auditRepo };

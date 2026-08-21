@@ -3,7 +3,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { getPriority, getTaskStatus, TASK_STATUS_CONFIG } from "@/lib/constants";
+import { getPriority, getTaskStatus } from "@/lib/constants";
 import type { ActiveTask } from "@/lib/types";
 import Link from "next/link";
 

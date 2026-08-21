@@ -4,8 +4,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { projectService } from "@/core/services/service-factory";
-import { jsonBody, pathId, ok } from "@/shared/api-helpers";
-import { wrapHandler } from "@/shared/api-helpers";
+import { jsonBody, pathId, ok, queryParam, wrapHandler } from "@/shared/api-helpers";
+import { parseProjectInput } from "@/shared/schemas";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export const GET = wrapHandler(async (_req: NextRequest, { params }: { params: P
 /** PATCH /api/projects/:id — Update project fields. */
 export const PATCH = wrapHandler(async (_req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   const id = await pathId(params);
-  const body = await jsonBody(_req);
+  const body = parseProjectInput(await jsonBody(_req), true);
   projectService.updateProject(id, body);
   return ok(null, { ok: true });
 });
@@ -28,5 +28,14 @@ export const PATCH = wrapHandler(async (_req: NextRequest, { params }: { params:
 export const DELETE = wrapHandler(async (_req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
   const id = await pathId(params);
   projectService.deleteProject(id);
+  return ok(null, { ok: true });
+});
+
+/** POST /api/projects/:id/archive — Reversible archive. */
+export const POST = wrapHandler(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  const id = await pathId(params);
+  const action = queryParam(req, "action") ?? "archive";
+  if (action === "restore") projectService.restoreProject(id);
+  else projectService.archiveProject(id);
   return ok(null, { ok: true });
 });

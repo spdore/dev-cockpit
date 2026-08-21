@@ -1,6 +1,6 @@
 # 🚀 DevCockpit — Personal Developer Dashboard
 
-An AI-powered project management cockpit built for solo developers. Track projects, tasks, and daily progress with a clean dashboard, calendar, journal, and built-in Gemini AI assistant.
+An AI-powered project management cockpit built for solo developers. Track projects, tasks, execution progress, and daily work with a clean dashboard, calendar, journal, and multi-provider AI assistant.
 
 > **中文文档**: [README_ZH.md](./README_ZH.md)
 
@@ -19,21 +19,39 @@ A single-page overview of your day:
 ### 📁 Project Management
 - Create, edit, and archive projects with custom colors, status labels, and Git repo links
 - View project details with inline task management
-- Track completion rates and milestone progress
+- Track completion rates, milestones, risks, and project trend snapshots
+- Record weekly goals, wins, blockers, and next focus
 
 ### ✅ Task Management
 - Full task lifecycle: inbox → todo → in progress → review → done
 - Priority levels (urgent / high / medium / low) with color coding
 - Subtask checklists, tags, start/due dates
+- Focus timers, task dependencies, and blockers
 - Group tasks by project with collapsible sections
 
-### 🤖 AI Assistant (Gemini)
+### 🛡️ Security & Auditability
+- Record important mutations in an audit log with action source and change summary
+- Export and restore local data with backup structure and row-shape validation
+- Keep API keys server-side: SQLite stores AES-256-GCM ciphertext and the browser receives only set/masked metadata
+
+### 🤖 AI Assistant
 - Natural language chat interface for CRUD operations
 - Stream responses token-by-token (SSE)
 - AI auto-generates confirmation cards for write operations
 - Query results appear inline — no extra round-trips
 - Auto-titles conversations based on first message
 - Built-in date awareness for relative time ("last Friday", "next week")
+- Supports Gemini, OpenAI, Claude, DeepSeek, and Qwen with provider/model selection in Settings
+
+Provider requests are issued by the server; API keys are never placed in URLs or browser request bodies:
+
+| Provider | Authentication / protocol | Official docs |
+|----------|---------------------------|---------------|
+| Gemini | `x-goog-api-key` + SSE | [Gemini API](https://ai.google.dev/api) |
+| OpenAI | `Authorization: Bearer` + Chat Completions SSE | [OpenAI API](https://platform.openai.com/docs/api-reference) |
+| Claude | `x-api-key` + Messages SSE | [Claude Messages](https://docs.anthropic.com/en/api/messages) |
+| DeepSeek | `Authorization: Bearer` + Chat Completions SSE | [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion) |
+| Qwen | DashScope OpenAI-compatible SSE | [Qwen streaming](https://help.aliyun.com/zh/model-studio/stream) |
 
 ### 📅 Calendar
 - Year / Month / Week views with task dots and mood indicators
@@ -65,7 +83,7 @@ A single-page overview of your day:
 | Database | SQLite (better-sqlite3) |
 | Data Fetching | SWR |
 | State | Zustand |
-| AI | Google Gemini API (streaming) |
+| AI | Gemini / OpenAI / Claude / DeepSeek / Qwen (server-side streaming) |
 | Drag & Drop | @dnd-kit |
 | Animation | Framer Motion |
 | Icons | Lucide React |
@@ -79,7 +97,7 @@ A single-page overview of your day:
 
 - **Node.js 18+**
 - **Git**
-- **Gemini API Key** — free at [Google AI Studio](https://aistudio.google.com/apikey)
+- At least one AI provider API key (optional; configure it in Settings)
 
 #### Platform-specific build tools
 
@@ -101,18 +119,41 @@ npm install
 npm run dev
 ```
 
-Open the URL printed in the terminal (default **http://localhost:3000**), go to **Settings**, and paste your Gemini API Key to enable AI features.
+Open the URL printed in the terminal (default **http://localhost:3000**), go to **Settings**, select a provider/model, and save its API key to enable AI features.
 
-> **Note**: If port 3000 is already in use, Next.js will silently switch to 3001. Always check the terminal output for the actual address. You do **not** need to create a `.env` file — the API key is stored in your local database.
+> **Note**: If port 3000 is already in use, Next.js will switch to another port. Always check the terminal output. Never commit `.env` files, database files, backups, or the local secret file.
 
 The database and all tables are automatically created when the first API request arrives. The database starts empty — you build it your way from day one.
+
+### Secret and database configuration
+
+Development users can configure provider keys in Settings. The server encrypts them with AES-256-GCM before storing them, and the browser never receives the plaintext key.
+
+For production, set an independent application secret:
+
+```bash
+DEVCOCKPIT_SECRET=replace-with-a-long-random-secret
+```
+
+Alternatively set `DEVCOCKPIT_SECRET_FILE` to a protected secret file. If neither is set, the first launch creates `database/.devcockpit-secret`; it is ignored by Git. When moving a database, protect that file too, or configure the same `DEVCOCKPIT_SECRET` in the destination environment.
+
+Optional path variables:
+
+| Variable | Purpose |
+|----------|---------|
+| `DEVCOCKPIT_DATA_DIR` | Data directory, default `database/` |
+| `DEVCOCKPIT_DB_PATH` | SQLite path, default `database/dev-cockpit.db` |
+| `DEVCOCKPIT_SECRET_FILE` | External application-secret file |
+| `DEVCOCKPIT_SECRET` | Application secret; preferred in production |
 
 ### Database
 
 The database file lives at `database/dev-cockpit.db` and is ignored by Git. The schema is defined in `database/schema.sql` — tracked in version control so every clone gets the same table structure.
 
-- To **start fresh**, delete `database/dev-cockpit.db` and restart the server.
-- To **back up**, copy the `database/` folder.
+- To **start fresh**, stop the server, delete `database/dev-cockpit.db` and its `-wal`/`-shm` files, then restart.
+- To **back up**, use the Settings → Export backup action. API-key settings remain encrypted; protect the backup like the database.
+- To **migrate**, move the database together with the application secret, or configure the same `DEVCOCKPIT_SECRET`.
+- Never commit `.env*`, `*.db`, `*.db-wal`, `*.db-shm`, `database/.devcockpit-secret`, or `database/archives/`.
 
 ---
 
@@ -132,8 +173,19 @@ Check the terminal — if port 3000 was busy, Next.js prints the fallback port (
 
 ### AI features not working
 
-- Verify your Gemini API Key is correct and has available quota at [Google AI Studio](https://aistudio.google.com/apikey).
-- Make sure the key is saved in **Settings** (not just pasted — click Save).
+- Verify the selected provider's API key and quota.
+- Select the intended provider and model in **Settings**, then click Save.
+- Inspect the server error response; API keys are not returned in Settings, URLs, or audit logs.
+
+### Testing & acceptance
+
+```bash
+npm test                 # Vitest unit and domain tests
+npm run lint             # ESLint
+npm run build            # Production build and TypeScript checks
+```
+
+In addition to automated tests, perform live browser acceptance for task checklists, timers, dependencies, blockers, project milestones/risks/snapshots, weekly reviews, audit logs, masked settings, and streaming AI calls.
 
 ---
 
@@ -149,12 +201,14 @@ src/
 │   ├── journal/            # Daily journal
 │   ├── ai/                 # AI chat interface
 │   ├── settings/           # Settings page
+│   ├── reviews/            # Weekly reviews
+│   ├── audit/              # Audit log
 │   └── api/                # REST API endpoints
 ├── core/                   # Domain logic (framework-agnostic)
 │   ├── database/           # DB connection
 │   ├── entities/           # TypeScript types & DTOs
 │   ├── repositories/       # Data access layer
-│   └── services/           # Business logic
+│   └── services/           # Business logic, backups, and secret management
 ├── shared/                 # Utilities, config, validation
 ├── components/             # React components
 │   ├── dashboard/          # Dashboard widgets
@@ -187,6 +241,8 @@ src/
 | `README_ZH.md` | Chinese documentation |
 | `DEVCOCKPIT_SPEC.md` | Data model reference & AI import workflow (bilingual) |
 | `database/schema.sql` | Database schema — auto-executed on first request |
+
+Only source code, schema, tests, and documentation are tracked. Personal databases, backups, environment files, and application secrets are excluded by `.gitignore`.
 
 ## License
 

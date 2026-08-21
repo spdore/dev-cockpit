@@ -1,8 +1,14 @@
 import Database from "better-sqlite3";
 import fs from "fs";
 import path from "path";
+import { runMigrations } from "@/lib/db-migrations";
 
-const DB_PATH = path.join(process.cwd(), "database", "dev-cockpit.db");
+const DATA_DIR = process.env.DEVCOCKPIT_DATA_DIR
+  ? path.resolve(process.env.DEVCOCKPIT_DATA_DIR)
+  : path.join(process.cwd(), "database");
+const DB_PATH = process.env.DEVCOCKPIT_DB_PATH
+  ? path.resolve(process.env.DEVCOCKPIT_DB_PATH)
+  : path.join(DATA_DIR, "dev-cockpit.db");
 const SCHEMA_PATH = path.join(process.cwd(), "database", "schema.sql");
 
 const globalForDb = globalThis as unknown as { _db: Database.Database };
@@ -10,8 +16,11 @@ const globalForDb = globalThis as unknown as { _db: Database.Database };
 export const db: Database.Database =
   globalForDb._db ??
   (() => {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
     const database = new Database(DB_PATH);
+    database.pragma("busy_timeout = 5000");
     initFromSchemaFile(database);
+    runMigrations(database);
     return database;
   })();
 
@@ -25,14 +34,4 @@ function initFromSchemaFile(database: Database.Database) {
   }
   const sql = fs.readFileSync(SCHEMA_PATH, "utf-8");
   database.exec(sql);
-}
-
-// ── Helpers ──
-export function parseTags(tags: string): string[] {
-  try { return JSON.parse(tags); } catch { return []; }
-}
-
-export function parseSubtasks(subtasks: string | null): { title: string; done: boolean }[] {
-  if (!subtasks) return [];
-  try { return JSON.parse(subtasks); } catch { return []; }
 }

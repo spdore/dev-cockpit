@@ -21,4 +21,13 @@ export class AchievementRepository extends BaseRepository {
       .prepare("UPDATE achievements SET unlocked_at = ? WHERE id = ? AND unlocked_at IS NULL")
       .run(unlockedAt, id);
   }
+
+  unlockForMetrics(metrics: { completedTasks?: number; dailyHours?: number }): void {
+    const now = new Date().toISOString();
+    for (const achievement of this.findAll()) {
+      if (achievement.unlockedAt) continue;
+      const actual = achievement.conditionType === "task_count" ? metrics.completedTasks ?? 0 : achievement.conditionType === "daily_hours" ? metrics.dailyHours ?? 0 : 0;
+      if (actual >= achievement.conditionValue) this.unlock(achievement.id, now);
+    }
+  }
 }

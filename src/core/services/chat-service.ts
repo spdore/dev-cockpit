@@ -3,7 +3,7 @@
  */
 
 import type { ChatRepository } from "@/core/repositories/chat-repository";
-import type { Conversation, ChatMessage, ChatMessageInput, Achievement } from "@/core/entities";
+import type { Conversation, ChatMessage, ChatMessageInput } from "@/core/entities";
 
 export class ChatService {
   constructor(private readonly chatRepo: ChatRepository) {}

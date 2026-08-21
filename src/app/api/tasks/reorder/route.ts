@@ -4,14 +4,14 @@
 
 import { NextRequest } from "next/server";
 import { taskService } from "@/core/services/service-factory";
-import { jsonBody, ok } from "@/shared/api-helpers";
-import { wrapHandler } from "@/shared/api-helpers";
+import { jsonBody, ok, wrapHandler } from "@/shared/api-helpers";
+import { parseReorderInput } from "@/shared/schemas";
 
 export const dynamic = "force-dynamic";
 
 /** POST /api/tasks/reorder — Batch update today_order. */
 export const POST = wrapHandler(async (req: NextRequest) => {
-  const { orderedIds } = await jsonBody<{ orderedIds: string[] }>(req);
-  taskService.reorderTasks(orderedIds);
+  const { orderedIds, focusDate } = parseReorderInput(await jsonBody(req));
+  taskService.reorderTasks(orderedIds, focusDate);
   return ok(null, { ok: true });
 });

@@ -13,6 +13,7 @@ export function useDashboard() {
     heatmapData: data?.heatmapData ?? [],
     achievements: data?.achievements ?? [],
     activeTasks: data?.activeTasks ?? [],
+    attention: data?.attention ?? { overdue: 0, blocked: 0, unplannedActive: 0 },
     isLoading: !data && !error,
     isError: !!error,
     mutate,

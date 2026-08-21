@@ -43,6 +43,76 @@
 | targetDate | string | ✅ | `YYYY-MM-DD` |
 | progress | number | ❌ | 0–100, default 0 |
 
+### Project Risk / 项目风险
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| title | string | ✅ | Risk title / 风险标题 |
+| projectId | string | ✅ | Project name |
+| description | string | ❌ | Risk context |
+| probability | number | ❌ | 1–5 probability score |
+| impact | number | ❌ | 1–5 impact score |
+| mitigation | string | ❌ | Mitigation plan |
+| status | enum | ❌ | `open` / `resolved` |
+| owner | string | ❌ | Person responsible |
+| dueDate | string | ❌ | `YYYY-MM-DD` |
+
+### Task Checklist / 任务清单
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| taskId | string | ✅ | Parent task ID |
+| title | string | ✅ | Checklist item |
+| done | boolean | ❌ | Completion state, default `false` |
+| position | number | ❌ | Display order |
+
+### Time Entry / 专注计时
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| taskId | string | ✅ | Parent task ID |
+| startedAt | string | ✅ | ISO timestamp |
+| endedAt | string | ❌ | ISO timestamp; empty while active |
+| durationMinutes | number | ❌ | Recorded duration |
+| note | string | ❌ | Optional note |
+
+### Dependency / 前置依赖
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| taskId | string | ✅ | Task that is waiting |
+| dependsOnTaskId | string | ✅ | Required predecessor |
+
+Dependencies must belong to valid tasks, cannot point to the same task, and cannot introduce a cycle.
+
+### Blocker / 阻塞项
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| taskId | string | ✅ | Parent task ID |
+| title | string | ✅ | Blocker title |
+| detail | string | ❌ | Additional context |
+| status | enum | ❌ | `open` / `resolved` |
+| resolvedAt | string | ❌ | Resolution timestamp |
+
+### Project Snapshot / 项目趋势快照
+
+Snapshots record a project's task totals, completion rate, overdue count, and blocked count for a specific `snapshotDate` (`YYYY-MM-DD`). One project should have at most one snapshot for a date.
+
+### Weekly Review / 周复盘
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| weekStart | string | ✅ | Monday in `YYYY-MM-DD` format |
+| goals | string | ❌ | Weekly goals |
+| wins | string | ❌ | Results and practices to keep |
+| blockers | string | ❌ | Blockers and deviations |
+| nextFocus | string | ❌ | Next week's first step and output |
+
+### Audit Log / 审计日志
+
+Audit entries record `action`, `entityType`, `entityId`, `source`, `before`, `after`, and `createdAt`. API key audit entries contain only changed setting names, never key values.
+
 ### Daily Summary / 日报
 
 | Field | Type | Required | Description |
@@ -51,6 +121,16 @@
 | content | string | ✅ | Work summary |
 | workHours | number | ❌ | Hours worked |
 | mood | string | ❌ | Emoji, e.g. `😊` |
+
+---
+
+## Security / 安全约束
+
+- API keys are encrypted server-side with AES-256-GCM before they are stored in SQLite.
+- The browser receives only `*ApiKeySet` and `*ApiKeyMasked` metadata; plaintext keys are not returned by `/api/settings`.
+- Provider credentials are sent only as server-side authentication headers. They are not placed in provider URLs or request bodies.
+- Keep `.env*`, `database/*.db`, `database/.devcockpit-secret`, and `database/archives/` out of version control. The repository `.gitignore` already excludes them.
+- Backups may contain encrypted settings and must be protected together with the application secret.
 
 ---
 

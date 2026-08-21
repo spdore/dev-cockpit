@@ -50,4 +50,9 @@ export class DailySummaryRepository extends BaseRepository {
       .run(id, input.date, input.content, input.workHours, input.mood);
     return id;
   }
+
+  deleteByDate(date: string): void {
+    const result = this.db.prepare("DELETE FROM daily_summaries WHERE date = ?").run(date);
+    this.assertAffected(result, "状态记录");
+  }
 }

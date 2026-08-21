@@ -8,7 +8,6 @@ const FONT_SIZES: Record<string, string> = { small: "14px", medium: "16px", larg
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const theme = useUIStore((s) => s.theme);
   const fontSize = useUIStore((s) => s.fontSize);
-  const settingsLoaded = useUIStore((s) => s.settingsLoaded);
   const loadSettings = useUIStore((s) => s.loadSettings);
 
   // Load settings from DB on mount

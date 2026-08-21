@@ -17,8 +17,7 @@ type View = "year" | "month" | "week";
 export default function CalendarPage() {
   const { data: tasks = [] } = useSWR<TaskData[]>("tasks", api.getTasks);
   const { data: dash } = useSWR("dashboard", api.getDashboard);
-  const summaries = dash?.statusStats?.weekSummaries ?? [];
-  const statusMap = useMemo(() => { const m=new Map<string,string>(); for(const s of summaries) m.set(s.date,s.mood); return m; }, [summaries]);
+  const statusMap = useMemo(() => { const m=new Map<string,string>(); for(const s of dash?.statusStats?.weekSummaries ?? []) m.set(s.date,s.mood); return m; }, [dash?.statusStats?.weekSummaries]);
   const now = new Date();
   const [view, setView] = useState<View>("month");
   const [year, setYear] = useState(now.getFullYear());
@@ -39,13 +38,6 @@ export default function CalendarPage() {
     else if (view==="month"){if(month+dir<1){setMonth(12);setYear(y=>y-1)}else if(month+dir>12){setMonth(1);setYear(y=>y+1)}else setMonth(m=>m+dir);}
     else setWeekOffset(w=>w+dir);
   };
-
-  const getTasks = (ds: string) => tasks.filter(t =>
-    (t.createdAt?.startsWith(ds)) ||
-    (t.completedAt?.startsWith(ds)) ||
-    (t.dueDate?.startsWith(ds)) ||
-    (t.startDate?.startsWith(ds))
-  );
 
   return (
     <div className="space-y-6 p-6">
@@ -70,7 +62,7 @@ export default function CalendarPage() {
 
       {view==="year"&&<YearView year={year} tasks={tasks} onSelectMonth={(m)=>{switchView("month");setMonth(m);}}/>}
       {view==="month"&&<MonthView year={year} month={month} tasks={tasks} statusMap={statusMap} />}
-      {view==="week"&&<WeekView year={year} weekOffset={weekOffset} tasks={tasks} />}
+      {view==="week"&&<WeekView weekOffset={weekOffset} tasks={tasks} />}
     </div>
   );
 }
@@ -127,7 +119,7 @@ function MonthView({ year, month, tasks, statusMap }: { year: number; month: num
       <div className="grid grid-cols-7">{WEEKDAYS.map(d=><div key={d} className="py-1.5 text-center text-xs font-medium text-muted-foreground">{d}</div>)}</div>
       {weeks.map((week,wi)=>(
         <div key={wi} className="grid grid-cols-7">
-          {week.map((cell,di)=>{
+          {week.map((cell)=>{
             const {day, month:m, year:y}=cell; const isCM=m===month; const dayTasks=getDayTasks(day,m,y); const tdy=isToday(day,m,y);
             return (
               <div key={`${y}-${m}-${day}`} className={cn("min-h-[85px] border border-border/30 p-0.5 flex flex-col",!isCM&&"bg-muted/20",tdy&&"ring-2 ring-primary ring-inset")}>
@@ -150,7 +142,7 @@ function MonthView({ year, month, tasks, statusMap }: { year: number; month: num
 }
 
 // ── Week View ──
-function WeekView({ year, weekOffset, tasks }: { year: number; weekOffset: number; tasks: TaskData[] }) {
+function WeekView({ weekOffset, tasks }: { weekOffset: number; tasks: TaskData[] }) {
   const today = new Date();
   const weekStart = new Date(today); weekStart.setDate(today.getDate()-today.getDay()+1+weekOffset*7); weekStart.setHours(0,0,0,0);
   const allDays = Array.from({length:7},(_,i)=>{const d=new Date(weekStart);d.setDate(d.getDate()+i);return d;});

@@ -8,7 +8,6 @@
 
 import type {
   Project,
-  ProjectRef,
   Task,
   Achievement,
   DailySummary,
@@ -35,6 +34,23 @@ export function parseSubtasks(raw: string | null | undefined): Subtask[] {
   try { return JSON.parse(raw); } catch { return []; }
 }
 
+function parseStringArray(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.filter((value): value is string => typeof value === "string");
+  if (typeof raw !== "string" || !raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === "string") : [];
+  } catch { return []; }
+}
+
+function projectRef(row: Record<string, unknown>) {
+  return {
+    id: String(row.project_id ?? "inbox"),
+    name: String(row.project_name ?? "收件箱"),
+    color: String(row.project_color ?? "#6B7280"),
+  };
+}
+
 // ═══════════════════════════════════════════════════════════
 // Entity mappers
 // ═══════════════════════════════════════════════════════════
@@ -52,6 +68,7 @@ export function mapProject(row: Record<string, unknown>): Project {
     targetDate:     (row.target_date as string) ?? null,
     taskCount:      Number(row.task_count ?? 0),
     completionRate: Math.round(Number(row.completion_rate ?? 0)),
+    archivedAt:     (row.archived_at as string) ?? null,
   };
 }
 
@@ -61,12 +78,8 @@ export function mapTask(row: Record<string, unknown>): Task {
     id:          String(row.id ?? ""),
     title:       String(row.title ?? ""),
     content:     String(row.content ?? ""),
-    projectId:   String(row.project_id ?? ""),
-    project: {
-      id:    String(row.project_id ?? ""),
-      name:  String(row.project_name ?? ""),
-      color: String(row.project_color ?? "#6B7280"),
-    },
+    projectId:   (row.project_id as string) ?? null,
+    project:     projectRef(row),
     priority:    String(row.priority ?? "medium") as Task["priority"],
     status:      String(row.status ?? "todo") as Task["status"],
     startDate:   (row.start_date as string) ?? null,
@@ -75,7 +88,15 @@ export function mapTask(row: Record<string, unknown>): Task {
     createdAt:   String(row.created_at ?? ""),
     completedAt: (row.completed_at as string) ?? null,
     todayOrder:  row.today_order != null ? Number(row.today_order) : null,
-    subtasks:    parseSubtasks(row.subtasks as string | null),
+    focusDate:   (row.focus_date as string) ?? null,
+    focusOrder:  row.focus_order != null ? Number(row.focus_order) : null,
+    estimateMinutes: row.estimate_minutes != null ? Number(row.estimate_minutes) : null,
+    remainingMinutes: row.remaining_minutes != null ? Number(row.remaining_minutes) : null,
+    startedAt:   (row.started_at as string) ?? null,
+    updatedAt:   String(row.updated_at ?? row.created_at ?? ""),
+    archivedAt:  (row.archived_at as string) ?? null,
+    milestoneIds: parseStringArray(row.milestone_ids),
+    subtasks:    parseSubtasks((row.checklist_items ?? row.subtasks) as string | null),
   };
 }
 
@@ -85,12 +106,8 @@ export function mapFocusTask(row: Record<string, unknown>): FocusTask {
     id:          String(row.id ?? ""),
     title:       String(row.title ?? ""),
     content:     String(row.content ?? ""),
-    projectId:   String(row.project_id ?? ""),
-    project: {
-      id:    String(row.project_id ?? ""),
-      name:  String(row.project_name ?? ""),
-      color: String(row.project_color ?? "#6B7280"),
-    },
+    projectId:   (row.project_id as string) ?? null,
+    project:     projectRef(row),
     priority:    String(row.priority ?? "medium") as FocusTask["priority"],
     status:      String(row.status ?? "todo") as FocusTask["status"],
     startDate:   (row.start_date as string) ?? null,
@@ -98,6 +115,9 @@ export function mapFocusTask(row: Record<string, unknown>): FocusTask {
     tags:        parseTags(row.tags as string),
     todayOrder:  row.today_order != null ? Number(row.today_order) : null,
     completedAt: (row.completed_at as string) ?? null,
+    focusDate:   (row.focus_date as string) ?? null,
+    focusOrder:  row.focus_order != null ? Number(row.focus_order) : null,
+    subtasks:    parseSubtasks((row.checklist_items ?? row.subtasks) as string | null),
   };
 }
 
@@ -107,8 +127,8 @@ export function mapActiveTask(row: Record<string, unknown>): ActiveTask {
     id:       String(row.id ?? ""),
     priority: String(row.priority ?? "medium") as ActiveTask["priority"],
     project: {
-      id:    String(row.project_id ?? ""),
-      name:  String(row.project_name ?? ""),
+      id:    String(row.project_id ?? "inbox"),
+      name:  String(row.project_name ?? "收件箱"),
       color: String(row.project_color ?? "#6B7280"),
     },
     title:  String(row.title ?? ""),

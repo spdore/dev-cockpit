@@ -31,13 +31,13 @@ const fetcher = (url: string) => fetch(url).then(r => r.json());
 export default function AIPage() {
   const aiProvider = useUIStore(s => s.aiProvider);
   const aiModel = useUIStore(s => s.aiModel);
-  const geminiApiKey = useUIStore(s => s.geminiApiKey);
-  const openaiApiKey = useUIStore(s => s.openaiApiKey);
-  const claudeApiKey = useUIStore(s => s.claudeApiKey);
-  const deepseekApiKey = useUIStore(s => s.deepseekApiKey);
-  const qwenApiKey = useUIStore(s => s.qwenApiKey);
-  const apiKeys: Record<string, string> = { gemini: geminiApiKey, openai: openaiApiKey, claude: claudeApiKey, deepseek: deepseekApiKey, qwen: qwenApiKey };
-  const currentApiKey = apiKeys[aiProvider] || "";
+  const geminiApiKeySet = useUIStore(s => s.geminiApiKeySet);
+  const openaiApiKeySet = useUIStore(s => s.openaiApiKeySet);
+  const claudeApiKeySet = useUIStore(s => s.claudeApiKeySet);
+  const deepseekApiKeySet = useUIStore(s => s.deepseekApiKeySet);
+  const qwenApiKeySet = useUIStore(s => s.qwenApiKeySet);
+  const apiKeySet: Record<string, boolean> = { gemini: geminiApiKeySet, openai: openaiApiKeySet, claude: claudeApiKeySet, deepseek: deepseekApiKeySet, qwen: qwenApiKeySet };
+  const currentApiKeySet = apiKeySet[aiProvider] === true;
   const settingsLoaded = useUIStore(s => s.settingsLoaded);
   const [activeConv, setActiveConv] = useState<string>("");
   const [initialized, setInitialized] = useState(false);
@@ -48,12 +48,9 @@ export default function AIPage() {
   useEffect(() => {
     if (initialized || conversations.length === 0) return;
     const stored = localStorage.getItem("devcockpit-active-conv");
-    if (stored && conversations.some(c => c.id === stored)) {
-      setActiveConv(stored);
-    } else {
-      setActiveConv(conversations[0].id);
-    }
-    setInitialized(true);
+    const nextConversation = stored && conversations.some(c => c.id === stored) ? stored : conversations[0].id;
+    const timer = window.setTimeout(() => { setActiveConv(nextConversation); setInitialized(true); }, 0);
+    return () => window.clearTimeout(timer);
   }, [conversations, initialized]);
 
   // Persist active conversation
@@ -63,7 +60,13 @@ export default function AIPage() {
   const { data: messages = [], mutate: mutateHistory } = useSWR<ChatMessage[]>(`/api/ai/history?conversation_id=${activeConv}`, fetcher);
   const { data: tasks = [], mutate: mutateTasks } = useSWR<TaskData[]>("tasks", api.getTasks);
   const { data: projects = [], mutate: mutateProjects } = useSWR<ProjectData[]>("projects", api.getProjects);
-  const { data: summaries = [], mutate: mutateSummaries } = useSWR<{date:string;content:string;workHours:number;mood:string}[]>("/api/daily-summary", fetcher);
+  type SummaryData = { date: string; content: string; workHours: number; mood: string };
+  const summaryFetcher = useCallback(async (url: string): Promise<SummaryData[]> => {
+    const response = await fetch(url);
+    const data = await response.json() as { weekSummaries?: unknown };
+    return Array.isArray(data.weekSummaries) ? data.weekSummaries.filter((item): item is SummaryData => Boolean(item && typeof item === "object")) : [];
+  }, []);
+  const { data: summaries = [], mutate: mutateSummaries } = useSWR<SummaryData[]>("/api/daily-summary", summaryFetcher);
 
   /** Invalidate entity caches — each page revalidates on its own when mounted. */
   const invalidateCaches = useCallback(() => {
@@ -96,37 +99,18 @@ export default function AIPage() {
 
   // No auto-creation — let user start their first conversation manually
 
-  /** Generate a conversation title — uses Gemini free tier as lightweight utility. */
+  /** Generate a deterministic local title; provider secrets stay server-side. */
   const autoTitle = useCallback(async (convId: string, firstMessage: string) => {
-    const titleKey = geminiApiKey || currentApiKey; // prefer Gemini key, fallback to current
-    if (!titleKey || !firstMessage.trim()) return;
+    if (!firstMessage.trim()) return;
     const conv = conversations.find(c => c.id === convId);
     if (!conv || !/^(新对话|对话 \d+)$/.test(conv.title)) return;
 
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${encodeURIComponent(titleKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: `用3-8个中文字总结这段对话的主题，只返回总结不要其他内容：${firstMessage.slice(0, 200)}` }] }],
-            generationConfig: { temperature: 0.2, maxOutputTokens: 20 },
-          }),
-        },
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const title = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || firstMessage.slice(0, 15);
-        await fetch("/api/ai/conversations", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: convId, title: title.slice(0, 30) }),
-        });
-        mutateConvs();
-      }
+      const title = firstMessage.replace(/\s+/g, " ").trim().slice(0, 30);
+      await fetch("/api/ai/conversations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: convId, title }) });
+      mutateConvs();
     } catch { /* non-critical */ }
-  }, [geminiApiKey, currentApiKey, conversations, mutateConvs]);
+  }, [conversations, mutateConvs]);
 
   // Persist a message to DB synchronously (fire-and-forget for tokens, awaited for final)
   const persistMessage = useCallback(async (msg: Partial<ChatMessage>, convId?: string) => {
@@ -154,7 +138,7 @@ export default function AIPage() {
     if (tasks.length > 0) ctx.push(`当前任务: ${tasks.slice(0, 20).map(t => `[${t.id}] "${t.title}" (状态:${t.status}, 优先级:${t.priority}, 项目:${t.project.name})`).join("; ")}`);
     if (projects.length > 0) ctx.push(`当前项目: ${projects.slice(0, 10).map(p => `[${p.id}] "${p.name}" (${p.status})`).join("; ")}`);
     if (summaries.length > 0) {
-      const ss = summaries as {date:string;content:string;workHours:number;mood:string}[];
+      const ss = summaries;
       ctx.push(`已有状态记录(${ss.length}条): ${ss.slice(0,14).map(s => `${s.date} ${s.workHours}h ${s.mood} ${s.content ? '"'+s.content.slice(0,80)+'"' : ""}`).join(" | ")}${ss.length>14?"...":""}`);
     }
     return ctx.join("\n");
@@ -179,8 +163,8 @@ export default function AIPage() {
     // 1. Persist user message (must be in DB before AI reads context)
     await persistMessage({ role: "user", content: text }, convId);
 
-    if (!currentApiKey) {
-      await persistMessage({ role: "ai", content: "请先在设置中填写 Gemini API Key。", error: "no_key" }, convId);
+    if (!currentApiKeySet) {
+      await persistMessage({ role: "ai", content: "请先在设置中配置当前 AI 提供商的 API Key。", error: "no_key" }, convId);
       setLoading(false);
       return;
     }
@@ -194,7 +178,7 @@ export default function AIPage() {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: contextMsg, apiKey: currentApiKey, provider: aiProvider, model: aiModel }),
+        body: JSON.stringify({ message: contextMsg, provider: aiProvider, model: aiModel }),
       });
 
       if (!res.ok || !res.body) {
@@ -290,9 +274,9 @@ export default function AIPage() {
           // Priority filter
           if (qd.priority) filtered = filtered.filter(t => t.priority === qd.priority);
           // Tag filter
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          if ((qd as any).tags && Array.isArray((qd as any).tags)) {
-            filtered = filtered.filter(t => (qd as any).tags.some((tag: string) => t.tags?.includes(tag)));
+          const queryTags = qd.tags;
+          if (Array.isArray(queryTags) && queryTags.every((tag): tag is string => typeof tag === "string")) {
+            filtered = filtered.filter(t => queryTags.some((tag) => t.tags?.includes(tag)));
           }
           // Project filter
           if (qd.projectId) filtered = filtered.filter(t => t.projectId === qd.projectId || t.project?.name === qd.projectId);
@@ -301,7 +285,7 @@ export default function AIPage() {
             // Group by project for multi-part questions
             const projMap = new Map<string, { name: string; tasks: typeof filtered }>();
             for (const t of filtered) {
-              const key = t.projectId;
+              const key = t.projectId ?? "inbox";
               if (!projMap.has(key)) projMap.set(key, { name: t.project.name, tasks: [] });
               projMap.get(key)!.tasks.push(t);
             }
@@ -311,7 +295,7 @@ export default function AIPage() {
             const hasStatusFilter = !!qd.status;
             if (!hasStatusFilter && projMap.size > 0) {
               // Grouped by project, in-progress first then done
-              for (const [_, p] of projMap) {
+              for (const p of projMap.values()) {
                 const active = p.tasks.filter(t => t.status === "in_progress" || t.status === "review");
                 const done = p.tasks.filter(t => t.status === "done");
                 const other = p.tasks.filter(t => !["in_progress","review","done"].includes(t.status));
@@ -358,7 +342,7 @@ export default function AIPage() {
         if (actions.length > 0) {
           // mark target action executed, strip _idx before storing
           const marked: ActionType[] = actions.map((a, ai) => {
-            const { _idx, ...rest } = a;
+            const rest = Object.fromEntries(Object.entries(a).filter(([key]) => key !== "_idx")) as ActionType;
             return ai === actionIdx ? { ...rest, executed: true } : rest;
           });
           if (Array.isArray(updated.action)) {
@@ -377,7 +361,7 @@ export default function AIPage() {
   };
 
   /** Execute a single action, optionally collecting result instead of persisting. */
-  const executeOne = async (msgIdx: number, actionIdx: number, silent: boolean): Promise<string> => {
+  const executeOne = async (msgIdx: number, actionIdx: number): Promise<string> => {
     const msg = messages[msgIdx];
     if (!msg) return "";
     const actionList = getActions(msg);
@@ -395,7 +379,7 @@ export default function AIPage() {
     try {
       let result = "";
       if (entity === "task") {
-        if (type === "create") { const projId = d.projectId ? resolveProjectId(d.projectId as string) : ""; const res = await api.createTask({ title: d.title || "新任务", content: d.content || "", projectId: projId, priority: d.priority || "medium", status: d.status || "todo", startDate: (d.startDate || d.beginDate || null) as string | null, dueDate: (d.dueDate || d.endDate || d.deadline || null) as string | null, tags: d.tags || [] }); result = `✅ 创建任务「${d.title}」`; }
+        if (type === "create") { const projId = d.projectId ? resolveProjectId(d.projectId as string) : ""; await api.createTask({ title: d.title || "新任务", content: d.content || "", projectId: projId, priority: d.priority || "medium", status: d.status || "todo", startDate: (d.startDate || d.beginDate || null) as string | null, dueDate: (d.dueDate || d.endDate || d.deadline || null) as string | null, tags: d.tags || [] }); result = `✅ 创建任务「${d.title}」`; }
         else if (type === "update") { const id = d.id as string || findTask(d.title as string); if (!id) { result = `⚠ 找不到任务「${d.title}」`; } else { await api.updateTask(id, d); result = `✅ 更新任务「${d.title||id}」`; } }
         else if (type === "delete") { const id = d.id as string || findTask(d.title as string); const taskName = d.title || tasks.find(t=>t.id===id)?.title || "任务"; if (!id) { result = `⚠ 找不到任务「${taskName}」`; } else { try { await api.deleteTask(id); result = `✅ 删除任务「${taskName}」`; } catch { result = `ℹ️ 任务已级联删除`; } } }
       } else if (entity === "project") {
@@ -425,7 +409,7 @@ export default function AIPage() {
 
   const execute = async (msgIdx: number, actionIdx: number = 0) => {
     setLoading(true);
-    const result = await executeOne(msgIdx, actionIdx, false);
+    const result = await executeOne(msgIdx, actionIdx);
     if (result) await persistMessage({ role: "ai", content: result });
     mutateHistory();
     await invalidateCaches();
@@ -442,7 +426,7 @@ export default function AIPage() {
     freshProjectIds.current.clear();
     const results: string[] = [];
     for (const act of pending) {
-      const r = await executeOne(msgIdx, act._idx, true);
+      const r = await executeOne(msgIdx, act._idx);
       if (r) results.push(r);
     }
     // Single summary message
@@ -695,7 +679,7 @@ export default function AIPage() {
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={settingsLoaded && !currentApiKey ? "请先在设置中配置 API Key" : "描述你想做什么...（Enter 发送，Shift+Enter 换行）"}
+                placeholder={settingsLoaded && !currentApiKeySet ? "请先在设置中配置 API Key" : "描述你想做什么...（Enter 发送，Shift+Enter 换行）"}
                 className="flex-1 text-sm min-h-[40px] max-h-[160px] resize-none"
                 rows={1}
                 disabled={loading}
@@ -704,7 +688,7 @@ export default function AIPage() {
                 <Send className="h-4 w-4" />
               </Button>
             </div>
-            {settingsLoaded && !currentApiKey && (
+            {settingsLoaded && !currentApiKeySet && (
               <div className="shrink-0 pb-3 text-center">
                 <Link href="/settings" className="text-xs text-muted-foreground hover:text-foreground flex items-center justify-center gap-1">
                   前往设置配置 API Key <ArrowRight className="h-3 w-3" />

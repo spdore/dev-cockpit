@@ -20,19 +20,21 @@ const PROVIDERS: Record<string, ProviderConfig> = {
   gemini: {
     key: "gemini",
     name: "Gemini",
-    models: ["gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash"],
+    models: ["gemini-3.1-flash-lite", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"],
     defaultModel: "gemini-3.1-flash-lite",
     apiKeyLabel: "Gemini API Key",
     apiKeyHelp: "在 aistudio.google.com/apikey 免费获取",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/models",
     buildRequest(model, apiKey, systemPrompt, userMessage) {
-      const url = `${this.baseUrl}/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+      // Gemini's current REST authentication uses x-goog-api-key. Keeping the
+      // key out of the URL prevents it from reaching access logs and proxies.
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
       const body = JSON.stringify({
         system_instruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: "user", parts: [{ text: userMessage }] }],
         generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
       });
-      return { url, init: { method: "POST", headers: { "Content-Type": "application/json" }, body } };
+      return { url, init: { method: "POST", headers: { "Content-Type": "application/json", "Accept": "text/event-stream", "x-goog-api-key": apiKey }, body } };
     },
     parseToken(data) {
       return (data?.candidates as Array<{ content?: { parts?: Array<{ text?: string }> } }>)?.[0]?.content?.parts?.[0]?.text || null;
@@ -42,7 +44,7 @@ const PROVIDERS: Record<string, ProviderConfig> = {
   openai: {
     key: "openai",
     name: "OpenAI",
-    models: ["gpt-5.4-mini", "gpt-5.4", "gpt-5.5"],
+    models: ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.4-mini", "gpt-5.4", "gpt-5.5"],
     defaultModel: "gpt-5.4-mini",
     apiKeyLabel: "OpenAI API Key",
     apiKeyHelp: "在 platform.openai.com/api-keys 获取",
@@ -57,8 +59,9 @@ const PROVIDERS: Record<string, ProviderConfig> = {
         temperature: 0.2,
         max_tokens: 2048,
         stream: true,
+        stream_options: { include_usage: true },
       });
-      return { url: this.baseUrl, init: { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` }, body } };
+      return { url: "https://api.openai.com/v1/chat/completions", init: { method: "POST", headers: { "Content-Type": "application/json", "Accept": "text/event-stream", "Authorization": `Bearer ${apiKey}` }, body } };
     },
     parseToken(data) {
       return (data?.choices as Array<{ delta?: { content?: string } }>)?.[0]?.delta?.content || null;
@@ -82,7 +85,7 @@ const PROVIDERS: Record<string, ProviderConfig> = {
         temperature: 0.2,
         stream: true,
       });
-      return { url: this.baseUrl, init: { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" }, body } };
+      return { url: "https://api.anthropic.com/v1/messages", init: { method: "POST", headers: { "Content-Type": "application/json", "Accept": "text/event-stream", "x-api-key": apiKey, "anthropic-version": "2023-06-01" }, body } };
     },
     parseToken(data) {
       if (data?.type === "content_block_delta") return (data?.delta as { text?: string })?.text || null;
@@ -109,7 +112,7 @@ const PROVIDERS: Record<string, ProviderConfig> = {
         max_tokens: 2048,
         stream: true,
       });
-      return { url: this.baseUrl, init: { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` }, body } };
+      return { url: "https://api.deepseek.com/v1/chat/completions", init: { method: "POST", headers: { "Content-Type": "application/json", "Accept": "text/event-stream", "Authorization": `Bearer ${apiKey}` }, body } };
     },
     parseToken(data) {
       return (data?.choices as Array<{ delta?: { content?: string } }>)?.[0]?.delta?.content || null;
@@ -119,7 +122,7 @@ const PROVIDERS: Record<string, ProviderConfig> = {
   qwen: {
     key: "qwen",
     name: "Qwen (通义千问)",
-    models: ["qwen3-max", "qwen-plus", "qwen3.5-plus", "qwen3.5-flash"],
+    models: ["qwen3.7-max", "qwen3.7-plus", "qwen3.7-flash", "qwen3-max", "qwen-plus", "qwen3.5-plus", "qwen3.5-flash"],
     defaultModel: "qwen-plus",
     apiKeyLabel: "Qwen API Key",
     apiKeyHelp: "在 dashscope.aliyuncs.com 获取",
@@ -134,8 +137,9 @@ const PROVIDERS: Record<string, ProviderConfig> = {
         temperature: 0.2,
         max_tokens: 2048,
         stream: true,
+        stream_options: { include_usage: true },
       });
-      return { url: this.baseUrl, init: { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` }, body } };
+      return { url: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", init: { method: "POST", headers: { "Content-Type": "application/json", "Accept": "text/event-stream", "Authorization": `Bearer ${apiKey}` }, body } };
     },
     parseToken(data) {
       return (data?.choices as Array<{ delta?: { content?: string } }>)?.[0]?.delta?.content || null;
@@ -145,6 +149,12 @@ const PROVIDERS: Record<string, ProviderConfig> = {
 
 export function getProvider(key: string): ProviderConfig | undefined {
   return PROVIDERS[key];
+}
+
+/** Only expose models registered for the selected provider to the upstream API. */
+export function resolveModel(provider: ProviderConfig, requested?: string): string {
+  const candidate = requested?.trim();
+  return candidate && provider.models.includes(candidate) ? candidate : provider.defaultModel;
 }
 
 export function getAllProviders(): ProviderConfig[] {

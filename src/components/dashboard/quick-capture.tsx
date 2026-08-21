@@ -1,107 +1,56 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
-import { motion, AnimatePresence } from "framer-motion";
-import { Lightbulb, Plus } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Lightbulb, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PRIORITY_CONFIG, TASK_STATUS_CONFIG } from "@/lib/constants";
 import { api, type ProjectData } from "@/lib/api-client";
+import { parseCaptureInput } from "@/lib/task-parser";
 
-interface QuickCaptureProps {
-  onCapture: (data: TaskFormData) => void;
-}
+interface QuickCaptureProps { onCapture?: (data: TaskFormData) => void | Promise<void>; }
+export interface TaskFormData { title: string; content: string; projectId: string; priority: string; status: string; startDate: string; dueDate: string; tags: string; }
 
-export interface TaskFormData {
-  title: string; content: string; projectId: string;
-  priority: string; status: string;
-  startDate: string; dueDate: string; tags: string;
-}
-
+/** Global quick capture drawer. Ctrl/Cmd+Shift+N and the command palette open it. */
 export function QuickCapture({ onCapture }: QuickCaptureProps) {
-  const { data: projects = [] } = useSWR<ProjectData[]>("projects", api.getProjects);
+  const { data: projects = [], mutate } = useSWR<ProjectData[]>("projects", api.getProjects);
   const [show, setShow] = useState(false);
-  const [form, setForm] = useState<TaskFormData>({
-    title: "", content: "", projectId: "", priority: "medium", status: "todo",
-    startDate: "", dueDate: "", tags: "",
-  });
-  const [captured, setCaptured] = useState(false);
+  const [raw, setRaw] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleSubmit = () => {
-    if (!form.title.trim()) return;
-    if (form.startDate && form.dueDate && form.dueDate < form.startDate) { alert("截止日期不能早于开始日期"); return; }
-    onCapture(form);
-    setForm({ title: "", content: "", projectId: "", priority: "medium", status: "todo", startDate: "", dueDate: "", tags: "" });
-    setShow(false);
-    setCaptured(true);
-    setTimeout(() => setCaptured(false), 1500);
+  useEffect(() => {
+    const open = () => setShow(true);
+    window.addEventListener("devcockpit:quick-capture", open);
+    return () => window.removeEventListener("devcockpit:quick-capture", open);
+  }, []);
+
+  useEffect(() => { if (show) setTimeout(() => inputRef.current?.focus(), 0); }, [show]);
+
+  const parsed = useMemo(() => parseCaptureInput(raw), [raw]);
+  const matchedProject = parsed.project ? projects.find((project) => project.name.toLowerCase().includes(parsed.project!.toLowerCase())) : undefined;
+
+  const submit = async () => {
+    if (!parsed.text.trim() || saving) return;
+    setSaving(true);
+    const data: TaskFormData = { title: parsed.text, content: "", projectId: projectId || matchedProject?.id || "", priority: parsed.priority === "紧急" ? "urgent" : parsed.priority === "高" ? "high" : parsed.priority === "低" ? "low" : "medium", status: "inbox", startDate: "", dueDate: "", tags: parsed.tags.join(",") };
+    try { if (onCapture) await onCapture(data); else await api.createTask({ title: data.title, projectId: data.projectId || null, priority: data.priority, status: data.status, tags: parsed.tags }); await mutate(); setRaw(""); setProjectId(""); setShow(false); } finally { setSaving(false); }
   };
 
+  if (!show) return null;
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between pb-2">
-        <CardTitle className="text-sm font-medium">💡 快速捕获</CardTitle>
-        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShow(!show)}>
-          <Plus className="h-4 w-4" />
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <AnimatePresence>
-          {captured && (
-            <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="flex items-center gap-1.5 text-[11px] text-emerald-400">
-              <Lightbulb className="h-3 w-3" />已捕获到收件箱
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <AnimatePresence>
-          {show && (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden space-y-3">
-              <div>
-                <label className="text-[10px] font-medium text-muted-foreground">任务标题 *</label>
-                <Input placeholder="任务标题..." value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="mt-1 h-10 text-sm" />
-              </div>
-              <div>
-                <label className="text-[10px] font-medium text-muted-foreground">详细描述</label>
-                <Textarea placeholder="任务的具体内容和要求..." value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} className="mt-1 text-sm min-h-[80px]" />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[10px] font-medium text-muted-foreground">所属项目</label>
-                  <Select value={form.projectId} onValueChange={(v) => setForm({ ...form, projectId: v ?? "" })}>
-                    <SelectTrigger className="mt-1 h-10 text-sm"><SelectValue placeholder="选择项目" /></SelectTrigger>
-                    <SelectContent>{projects.map((p) => (<SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>))}</SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <label className="text-[10px] font-medium text-muted-foreground">优先级</label>
-                  <Select value={form.priority} onValueChange={(v) => setForm({ ...form, priority: v ?? "medium" })}>
-                    <SelectTrigger className="mt-1 h-10 text-sm"><SelectValue /></SelectTrigger>
-                    <SelectContent>{Object.entries(PRIORITY_CONFIG).map(([k,v]) => (<SelectItem key={k} value={k}>{v.label}</SelectItem>))}</SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div><label className="text-[10px] font-medium text-muted-foreground">开始日期</label><Input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} className="mt-1 h-10 text-sm" /></div>
-                <div><label className="text-[10px] font-medium text-muted-foreground">截止日期</label><Input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} className="mt-1 h-10 text-sm" /></div>
-              </div>
-              <div>
-                <label className="text-[10px] font-medium text-muted-foreground">标签 (逗号分隔)</label>
-                <Input placeholder="如: bug, frontend, urgent" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} className="mt-1 h-10 text-sm" />
-              </div>
-              <Button size="sm" className="w-full" onClick={handleSubmit}>创建任务</Button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {!show && !captured && (
-          <p className="text-[11px] text-muted-foreground/50">点击 + 新建任务，填写标题、所属项目、优先级等详细信息。</p>
-        )}
-      </CardContent>
-    </Card>
+    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/30 p-4 pt-[18vh]" role="dialog" aria-modal="true" aria-label="快速捕获">
+      <div className="w-full max-w-xl rounded-xl border border-border bg-background p-4 shadow-2xl">
+        <div className="mb-3 flex items-center gap-2"><Lightbulb className="h-4 w-4 text-amber-400" /><h2 className="text-sm font-semibold">快速捕获</h2><Button variant="ghost" size="icon" className="ml-auto h-7 w-7" aria-label="关闭快速捕获" onClick={() => setShow(false)}><X className="h-4 w-4" /></Button></div>
+        <Input ref={inputRef} value={raw} onChange={(event) => setRaw(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void submit(); if (event.key === "Escape") setShow(false); }} placeholder="修复登录页 #bug @项目 !高" className="h-11" />
+        <div className="mt-3 flex items-center gap-2">
+          <Select value={projectId} onValueChange={(value) => { if (value) setProjectId(value); }}><SelectTrigger className="h-8 flex-1 text-xs"><SelectValue placeholder={matchedProject ? `匹配：${matchedProject.name}` : "归属项目（可选）"} /></SelectTrigger><SelectContent>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}</SelectContent></Select>
+          <Button size="sm" onClick={() => void submit()} disabled={!parsed.text.trim() || saving}>{saving ? "保存中…" : "放入收件箱"}</Button>
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">支持 #标签、@项目、!紧急/!高/!中/!低；未指定项目的任务进入收件箱。</p>
+      </div>
+    </div>
   );
 }

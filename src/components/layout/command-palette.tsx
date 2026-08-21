@@ -29,8 +29,6 @@ import {
 } from "lucide-react";
 import { useHotkeys } from "@/hooks/use-hotkeys";
 
-const NANO_ID = () => Math.random().toString(36).slice(2, 10);
-
 export function CommandPalette() {
   const router = useRouter();
   const open = useUIStore((s) => s.commandPaletteOpen);
@@ -49,7 +47,7 @@ export function CommandPalette() {
   const handleCreateTask = async () => {
     setOpen(false);
     setTimeout(async () => {
-      await api.createTask({ id: NANO_ID(), title: "新任务", projectId: "", priority: "medium", estimatedMinutes: 60, status: "todo", tags: [] });
+      await api.createTask({ title: "新任务", projectId: "", priority: "medium", estimateMinutes: 60, status: "todo", tags: [] });
       mutate();
     }, 100);
   };
@@ -69,8 +67,8 @@ export function CommandPalette() {
           <CommandSeparator />
           <CommandGroup heading="快速操作">
             <CommandItem onSelect={handleCreateTask}><Plus className="mr-2 h-4 w-4" />创建任务<kbd className="ml-auto text-[10px] text-muted-foreground">⌘N</kbd></CommandItem>
-            <CommandItem onSelect={() => window.dispatchEvent(new CustomEvent("devcockpit:quick-capture"))}><Lightbulb className="mr-2 h-4 w-4" />快速捕获想法<kbd className="ml-auto text-[10px] text-muted-foreground">⌘⇧N</kbd></CommandItem>
-            <CommandItem onSelect={() => {}}><Flame className="mr-2 h-4 w-4" />开始专注计时<kbd className="ml-auto text-[10px] text-muted-foreground">⌘⇧F</kbd></CommandItem>
+            <CommandItem onSelect={() => runCommand(() => window.dispatchEvent(new CustomEvent("devcockpit:quick-capture")))}><Lightbulb className="mr-2 h-4 w-4" />快速捕获想法<kbd className="ml-auto text-[10px] text-muted-foreground">⌘⇧N</kbd></CommandItem>
+            <CommandItem onSelect={() => runCommand(() => router.push("/tasks"))}><Flame className="mr-2 h-4 w-4" />选择任务开始专注<kbd className="ml-auto text-[10px] text-muted-foreground">⌘⇧F</kbd></CommandItem>
           </CommandGroup>
           <CommandSeparator />
           <CommandGroup heading="主题">

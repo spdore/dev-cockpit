@@ -27,7 +27,7 @@ function SortableTaskItem({ task, completed, onToggle }: { task: FocusTask; comp
   return (
     <div ref={setNodeRef} style={style} className={cn("group relative", isDragging && "z-50")}>
       <div className={cn("flex items-start gap-2 rounded-lg border border-transparent p-2 transition-colors hover:bg-muted/50", isDragging && "bg-muted/50 shadow-lg")}>
-        <button onClick={() => onToggle(task.id)} className="mt-0.5 shrink-0">
+        <button aria-label={completed ? `重新打开任务 ${task.title}` : `完成任务 ${task.title}`} onClick={() => onToggle(task.id)} className="mt-0.5 shrink-0">
           <div className={cn("flex h-5 w-5 items-center justify-center rounded-full border-2 transition-all", completed ? "border-emerald-500 bg-emerald-500" : "border-muted-foreground/30 hover:border-emerald-400")}>
             {completed && <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 300, damping: 20 }}><CheckCircle2 className="h-4 w-4 text-white" /></motion.div>}
           </div>
@@ -53,7 +53,7 @@ export function TodayFocus({ tasks, onToggle, onReorder }: TodayFocusProps) {
   const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
   const [mounted, setMounted] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => { const timer = window.setTimeout(() => setMounted(true), 0); return () => window.clearTimeout(timer); }, []);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const pendingTasks = tasks.filter((t) => !completedIds.has(t.id));
@@ -61,7 +61,7 @@ export function TodayFocus({ tasks, onToggle, onReorder }: TodayFocusProps) {
   const pendingIds = visibleTasks.map((t) => t.id);
 
   const handleToggle = (id: string) => {
-    setCompletedIds((prev) => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next; });
+    setCompletedIds((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
     setTimeout(() => onToggle(id), 600);
   };
 
@@ -78,7 +78,7 @@ export function TodayFocus({ tasks, onToggle, onReorder }: TodayFocusProps) {
     return (
       <motion.div key={task.id} layout initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 40, height: 0 }} transition={{ duration: 0.25 }} className="group relative">
         <div className="flex items-start gap-2 rounded-lg border border-transparent p-2">
-          <button onClick={() => handleToggle(task.id)} className="mt-0.5 shrink-0"><div className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-muted-foreground/30" /></button>
+          <button aria-label={completed ? `重新打开任务 ${task.title}` : `完成任务 ${task.title}`} onClick={() => handleToggle(task.id)} className="mt-0.5 shrink-0"><div className={cn("flex h-5 w-5 items-center justify-center rounded-full border-2", completed ? "border-emerald-500 bg-emerald-500" : "border-muted-foreground/30")} />{completed && <CheckCircle2 className="-ml-5 h-4 w-4 text-white" />}</button>
           <Link href={`/tasks/${task.id}`} className="min-w-0 flex-1">
             <p className="text-sm leading-snug hover:underline">{task.title}</p>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">

@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useUIStore, type FontSize } from "@/stores/ui-store";
-import { getAllProviders, type ProviderConfig } from "@/lib/ai-providers";
+import { getAllProviders } from "@/lib/ai-providers";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Moon, Sun, Monitor, Palette, Type, Key, Bot } from "lucide-react";
+import { Moon, Sun, Monitor, Palette, Type, Bot, Download, Upload } from "lucide-react";
 
 const THEME_OPTIONS = [
   { key: "light" as const, icon: Sun, label: "浅色模式", desc: "明亮的界面主题" },
@@ -24,8 +24,8 @@ const FONT_OPTIONS: { key: FontSize; label: string; sample: string }[] = [
 
 const ALL_PROVIDERS = getAllProviders();
 
-function apiKeyStateKey(provider: string): keyof ReturnType<typeof useUIStore.getState> {
-  return (provider + "ApiKey") as keyof ReturnType<typeof useUIStore.getState>;
+function apiKeyStateKey(provider: string, suffix: "Set" | "Masked"): keyof ReturnType<typeof useUIStore.getState> {
+  return `${provider}ApiKey${suffix}` as keyof ReturnType<typeof useUIStore.getState>;
 }
 
 export default function SettingsPage() {
@@ -35,12 +35,25 @@ export default function SettingsPage() {
   // AI
   const [editingProvider, setEditingProvider] = useState<string | null>(null);
   const [keyInput, setKeyInput] = useState("");
+  const backupInputRef = useRef<HTMLInputElement>(null);
 
   const currentProvider = ALL_PROVIDERS.find(p => p.key === store.aiProvider) || ALL_PROVIDERS[0]!;
   const currentModel = store.aiModel || currentProvider.defaultModel;
-  const currentApiKey = (store[apiKeyStateKey(currentProvider.key)] as string) || "";
+  const currentApiKeySet = Boolean(store[apiKeyStateKey(currentProvider.key, "Set")] as boolean);
+  const maskedKey = (store[apiKeyStateKey(currentProvider.key, "Masked")] as string) || "";
 
-  const maskedKey = currentApiKey ? currentApiKey.slice(0, 6) + "••••••••" + currentApiKey.slice(-4) : "";
+  const restoreBackup = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !confirm("导入备份会覆盖当前本地数据，确定继续？")) return;
+    try {
+      const response = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: await file.text() });
+      const payload = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "导入失败");
+      alert("备份已恢复，页面将刷新。");
+      window.location.reload();
+    } catch (error) { alert(error instanceof Error ? error.message : "导入失败"); }
+  };
 
   return (
     <div className="space-y-6 p-4 md:p-6 max-w-2xl mx-auto">
@@ -83,7 +96,7 @@ export default function SettingsPage() {
           {/* Provider selector */}
           <div>
             <label className="text-xs font-medium text-muted-foreground mb-1.5 block">提供商</label>
-            <Select value={store.aiProvider} onValueChange={(v) => { store.setAiProvider(v); const p = ALL_PROVIDERS.find(x => x.key === v); if (p) store.setAiModel(p.defaultModel); }}>
+            <Select value={store.aiProvider} onValueChange={(v) => { if (!v) return; store.setAiProvider(v); const p = ALL_PROVIDERS.find(x => x.key === v); if (p) store.setAiModel(p.defaultModel); }}>
               <SelectTrigger className="h-9 text-sm">
                 <SelectValue />
               </SelectTrigger>
@@ -98,7 +111,7 @@ export default function SettingsPage() {
           {/* Model selector */}
           <div>
             <label className="text-xs font-medium text-muted-foreground mb-1.5 block">模型</label>
-            <Select value={currentModel} onValueChange={(v) => store.setAiModel(v)}>
+            <Select value={currentModel} onValueChange={(v) => { if (v) store.setAiModel(v); }}>
               <SelectTrigger className="h-9 text-sm">
                 <SelectValue />
               </SelectTrigger>
@@ -115,7 +128,7 @@ export default function SettingsPage() {
             <label className="text-xs font-medium text-muted-foreground mb-1.5 block">{currentProvider.apiKeyLabel}</label>
             {!settingsLoaded ? (
               <p className="text-xs text-muted-foreground">加载中...</p>
-            ) : currentApiKey && editingProvider !== currentProvider.key ? (
+            ) : currentApiKeySet && editingProvider !== currentProvider.key ? (
               <div className="flex items-center gap-2">
                 <code className="flex-1 rounded bg-muted px-3 py-2 text-xs font-mono select-none">{maskedKey}</code>
                 <Button variant="ghost" size="sm" onClick={() => { setKeyInput(""); setEditingProvider(currentProvider.key); }}>更换</Button>
@@ -126,7 +139,7 @@ export default function SettingsPage() {
                 <div className="flex gap-2">
                   <Input type="password" placeholder={`粘贴 ${currentProvider.apiKeyLabel}...`} value={keyInput} onChange={e => setKeyInput(e.target.value)} className="flex-1 h-9 text-sm" />
                   <Button size="sm" onClick={() => { if (keyInput.trim()) { store.setApiKey(currentProvider.key, keyInput.trim()); setKeyInput(""); setEditingProvider(null); } }}>保存</Button>
-                  {currentApiKey && <Button variant="ghost" size="sm" onClick={() => { setEditingProvider(null); setKeyInput(""); }}>取消</Button>}
+                  {currentApiKeySet && <Button variant="ghost" size="sm" onClick={() => { setEditingProvider(null); setKeyInput(""); }}>取消</Button>}
                 </div>
                 <p className="text-[10px] text-muted-foreground">{currentProvider.apiKeyHelp}</p>
               </div>
@@ -154,6 +167,12 @@ export default function SettingsPage() {
             );
           })}
         </CardContent>
+      </Card>
+
+      {/* About */}
+      <Card>
+        <CardHeader><CardTitle className="text-sm">数据安全</CardTitle><CardDescription>导出本地数据备份，便于迁移和恢复。</CardDescription></CardHeader>
+        <CardContent><div className="flex flex-wrap gap-2"><a href="/api/backup" download className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border px-3 text-xs hover:bg-muted"><Download className="h-3.5 w-3.5" />导出备份</a><Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => backupInputRef.current?.click()}><Upload className="mr-1 h-3.5 w-3.5" />导入备份</Button><a href="/audit" className="inline-flex h-8 items-center justify-center rounded-lg border border-border px-3 text-xs hover:bg-muted">查看操作记录</a><input ref={backupInputRef} type="file" accept="application/json,.json" className="hidden" onChange={(event) => void restoreBackup(event)} /></div><p className="mt-2 text-[10px] text-muted-foreground">备份包含任务、项目、日志和设置；API Key 以加密值保存。导入会覆盖当前本地数据，请先导出留档。</p></CardContent>
       </Card>
 
       {/* About */}

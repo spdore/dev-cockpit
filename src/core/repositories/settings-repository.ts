@@ -17,6 +17,11 @@ export class SettingsRepository extends BaseRepository {
     return result;
   }
 
+  find(key: string): string | undefined {
+    const row = this.db.prepare("SELECT value FROM user_settings WHERE key = ?").get(key) as { value: string } | undefined;
+    return row?.value;
+  }
+
   /** Upsert a single setting key-value pair. */
   save(key: string, value: string): void {
     this.db

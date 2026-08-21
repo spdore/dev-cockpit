@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { chatService } from "@/core/services/service-factory";
 import { wrapHandler } from "@/shared/api-helpers";
+import { parseChatMessageInput } from "@/shared/schemas";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,7 @@ export const GET = wrapHandler(async (req: NextRequest) => {
 
 /** POST /api/ai/history — Save a new message. */
 export const POST = wrapHandler(async (req: NextRequest) => {
-  let body: Record<string, unknown> = {};
-  try { body = await req.json(); } catch {}
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const id = chatService.createMessage(body as any);
+  const id = chatService.createMessage(parseChatMessageInput(await req.json()));
   return NextResponse.json({ id });
 });
 

@@ -4,26 +4,27 @@ import { useState } from "react";
 import useSWR from "swr";
 import { api, type TaskData, type ProjectData } from "@/lib/api-client";
 import { getPriority, getTaskStatus } from "@/lib/constants";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Search, ArrowUpDown, X, ChevronRight, ChevronDown, FolderOpen, Pin, PinOff } from "lucide-react";
 import Link from "next/link";
+import { todayString } from "@/shared/date-utils";
 
 type SortMode = "recent" | "name" | "priority";
-type StatusFilter = "all" | "todo" | "in_progress" | "review" | "done";
+type StatusFilter = "all" | "inbox" | "todo" | "in_progress" | "review" | "done";
 
 export default function TasksPage() {
   const { data: tasks = [], mutate } = useSWR<TaskData[]>("tasks", api.getTasks);
   const { data: projects = [] } = useSWR<ProjectData[]>("projects", api.getProjects);
+  const today = todayString();
   const [search, setSearch] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("recent");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   const toggleProject = (id: string) => {
-    setCollapsed(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+    setCollapsed(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   };
 
   // Group tasks by project
@@ -37,7 +38,9 @@ export default function TasksPage() {
   }).filter(p => p.tasks.length > 0 || !search); // Show all when not searching
 
   // Unassigned tasks (empty projectId)
-  const unassigned = tasks.filter(t => !t.projectId || !projects.find(p => p.id === t.projectId));
+  let unassigned = tasks.filter(t => !t.projectId || !projects.find(p => p.id === t.projectId));
+  if (search) unassigned = unassigned.filter((task) => task.title.toLowerCase().includes(search.toLowerCase()));
+  if (statusFilter !== "all") unassigned = unassigned.filter((task) => task.status === statusFilter || (statusFilter === "inbox" && !task.projectId));
 
   return (
     <div className="space-y-6 p-6">
@@ -45,7 +48,7 @@ export default function TasksPage() {
 
       <div className="flex gap-2">
         <div className="relative flex-1"><Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input placeholder="搜索任务..." value={search} onChange={e=>setSearch(e.target.value)} className="h-9 pl-8 text-xs" />{search && <button onClick={()=>setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2"><X className="h-3.5 w-3.5 text-muted-foreground" /></button>}</div>
-        <Select value={statusFilter} onValueChange={v=>setStatusFilter((v??"all") as StatusFilter)}><SelectTrigger className="h-9 w-24 text-[10px]"><SelectValue placeholder="状态" /></SelectTrigger><SelectContent><SelectItem value="all">全部</SelectItem><SelectItem value="todo">待开始</SelectItem><SelectItem value="in_progress">进行中</SelectItem><SelectItem value="review">审查中</SelectItem><SelectItem value="done">已完成</SelectItem></SelectContent></Select>
+        <Select value={statusFilter} onValueChange={v=>setStatusFilter((v??"all") as StatusFilter)}><SelectTrigger className="h-9 w-24 text-[10px]"><SelectValue placeholder="状态" /></SelectTrigger><SelectContent><SelectItem value="all">全部</SelectItem><SelectItem value="inbox">收件箱</SelectItem><SelectItem value="todo">待开始</SelectItem><SelectItem value="in_progress">进行中</SelectItem><SelectItem value="review">审查中</SelectItem><SelectItem value="done">已完成</SelectItem></SelectContent></Select>
         <Select value={sortMode} onValueChange={v=>setSortMode(v as SortMode)}><SelectTrigger className="h-9 w-24 text-[10px]"><ArrowUpDown className="mr-1 h-3 w-3" /><SelectValue /></SelectTrigger><SelectContent><SelectItem value="recent">默认</SelectItem><SelectItem value="name">按名称</SelectItem><SelectItem value="priority">按优先级</SelectItem></SelectContent></Select>
       </div>
 
@@ -76,8 +79,8 @@ export default function TasksPage() {
                       const st = getTaskStatus(task.status);
                       return (
                         <div key={task.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/30 transition-colors group">
-                          <button onClick={(e) => { e.preventDefault(); const next = task.todayOrder !== null ? null : 0; api.updateTask(task.id, { todayOrder: next }).then(() => mutate()); }} title={task.todayOrder !== null ? "从今日焦点移除" : "添加到今日焦点"} className="shrink-0">
-                            {task.todayOrder !== null ? <Pin className="h-3.5 w-3.5 text-amber-400" /> : <PinOff className="h-3.5 w-3.5 text-muted-foreground/30 group-hover:text-muted-foreground" />}
+                          <button aria-label={task.focusDate === today ? "从今日焦点移除" : "添加到今日焦点"} onClick={(e) => { e.preventDefault(); const next = task.focusDate === today ? null : 0; api.updateTask(task.id, { todayOrder: next }).then(() => mutate()); }} title={task.focusDate === today ? "从今日焦点移除" : "添加到今日焦点"} className="shrink-0">
+                            {task.focusDate === today ? <Pin className="h-3.5 w-3.5 text-amber-400" /> : <PinOff className="h-3.5 w-3.5 text-muted-foreground/30 group-hover:text-muted-foreground" />}
                           </button>
                           <Link href={`/tasks/${task.id}`} className="flex items-center gap-3 flex-1 min-w-0">
                             <span className={`h-2 w-2 shrink-0 rounded-full ${prio.dot}`} />
@@ -100,7 +103,7 @@ export default function TasksPage() {
           <div>
             <div className="flex items-center gap-2 rounded-md px-3 py-2">
               <span className="h-3 w-3 rounded-full bg-gray-400 shrink-0" />
-              <span className="text-sm font-medium text-muted-foreground">未分类</span>
+              <span className="text-sm font-medium text-muted-foreground">收件箱</span>
               <span className="text-[10px] text-muted-foreground ml-auto">{unassigned.length} 任务</span>
             </div>
             <div className="ml-6 border-l-2 border-border/50 pl-3 space-y-0.5">
@@ -109,8 +112,8 @@ export default function TasksPage() {
                 const st = getTaskStatus(task.status);
                 return (
                   <div key={task.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/30 transition-colors group">
-                    <button onClick={(e) => { e.preventDefault(); const next = task.todayOrder !== null ? null : 0; api.updateTask(task.id, { todayOrder: next }).then(() => mutate()); }} title={task.todayOrder !== null ? "从今日焦点移除" : "添加到今日焦点"} className="shrink-0">
-                      {task.todayOrder !== null ? <Pin className="h-3.5 w-3.5 text-amber-400" /> : <PinOff className="h-3.5 w-3.5 text-muted-foreground/30 group-hover:text-muted-foreground" />}
+                    <button aria-label={task.focusDate === today ? "从今日焦点移除" : "添加到今日焦点"} onClick={(e) => { e.preventDefault(); const next = task.focusDate === today ? null : 0; api.updateTask(task.id, { todayOrder: next }).then(() => mutate()); }} title={task.focusDate === today ? "从今日焦点移除" : "添加到今日焦点"} className="shrink-0">
+                      {task.focusDate === today ? <Pin className="h-3.5 w-3.5 text-amber-400" /> : <PinOff className="h-3.5 w-3.5 text-muted-foreground/30 group-hover:text-muted-foreground" />}
                     </button>
                     <Link href={`/tasks/${task.id}`} className="flex items-center gap-3 flex-1 min-w-0">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${prio.dot}`} />

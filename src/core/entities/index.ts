@@ -40,6 +40,8 @@ export interface Project {
   taskCount: number;
   /** Percentage of tasks completed (0-100). */
   completionRate: number;
+  /** Archived projects remain recoverable and are hidden from active lists. */
+  archivedAt: string | null;
 }
 
 /** Input for creating a new project. */
@@ -62,6 +64,7 @@ export interface UpdateProjectInput {
   repoUrl?: string;
   startDate?: string | null;
   targetDate?: string | null;
+  archivedAt?: string | null;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -80,7 +83,7 @@ export interface Task {
   title: string;
   /** Detailed description / body. */
   content: string;
-  projectId: string;
+  projectId: string | null;
   project: ProjectRef;
   priority: TaskPriority;
   status: TaskStatus;
@@ -95,6 +98,15 @@ export interface Task {
   completedAt: string | null;
   /** Position in today's focus list (lower = first). */
   todayOrder: number | null;
+  /** Explicit focus date; unlike todayOrder this does not leak into future days. */
+  focusDate: string | null;
+  focusOrder: number | null;
+  estimateMinutes: number | null;
+  remainingMinutes: number | null;
+  startedAt: string | null;
+  updatedAt: string;
+  archivedAt: string | null;
+  milestoneIds: string[];
   /** Parsed sub-task checklist. */
   subtasks: Subtask[];
 }
@@ -114,7 +126,7 @@ export interface FocusTask {
   id: string;
   title: string;
   content: string;
-  projectId: string;
+  projectId: string | null;
   project: ProjectRef;
   priority: TaskPriority;
   status: TaskStatus;
@@ -123,27 +135,34 @@ export interface FocusTask {
   tags: string[];
   todayOrder: number | null;
   completedAt: string | null;
+  focusDate: string | null;
+  focusOrder: number | null;
+  subtasks: Subtask[];
 }
 
 /** Input for creating a task. */
 export interface CreateTaskInput {
   title: string;
   content?: string;
-  projectId?: string;
+  projectId?: string | null;
   priority?: TaskPriority;
   status?: TaskStatus;
   startDate?: string | null;
   dueDate?: string | null;
   tags?: string[];
   todayOrder?: number | null;
-  subtasks?: Subtask[];
+  subtasks?: Subtask[] | null;
+  estimateMinutes?: number | null;
+  remainingMinutes?: number | null;
+  focusDate?: string | null;
+  focusOrder?: number | null;
 }
 
 /** Input for updating a task (all fields optional). */
 export interface UpdateTaskInput {
   title?: string;
   content?: string;
-  projectId?: string;
+  projectId?: string | null;
   priority?: TaskPriority;
   status?: TaskStatus;
   startDate?: string | null;
@@ -152,6 +171,93 @@ export interface UpdateTaskInput {
   todayOrder?: number | null;
   subtasks?: Subtask[] | null;
   completedAt?: string | null;
+  estimateMinutes?: number | null;
+  remainingMinutes?: number | null;
+  startedAt?: string | null;
+  focusDate?: string | null;
+  focusOrder?: number | null;
+  archivedAt?: string | null;
+}
+
+export interface Milestone {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string;
+  targetDate: string;
+  progress: number;
+  status: "open" | "completed" | "cancelled";
+  completedAt: string | null;
+  position: number;
+  taskCount: number;
+  completedTaskCount: number;
+}
+
+export interface ChecklistItem {
+  id: string;
+  taskId: string;
+  title: string;
+  done: boolean;
+  position: number;
+}
+
+export interface TimeEntry {
+  id: string;
+  taskId: string;
+  startedAt: string;
+  endedAt: string | null;
+  durationMinutes: number;
+  note: string;
+}
+
+export interface TaskDependency {
+  taskId: string;
+  dependsOnTaskId: string;
+  dependsOnTitle: string;
+  dependsOnStatus: TaskStatus;
+}
+
+export interface TaskBlocker {
+  id: string;
+  taskId: string;
+  title: string;
+  detail: string;
+  status: "open" | "resolved";
+  resolvedAt: string | null;
+}
+
+export interface ProjectRisk {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string;
+  probability: number;
+  impact: number;
+  mitigation: string;
+  status: "open" | "monitoring" | "resolved";
+  owner: string;
+  dueDate: string | null;
+}
+
+export interface ProjectSnapshot {
+  id: string;
+  projectId: string;
+  snapshotDate: string;
+  totalTasks: number;
+  completedTasks: number;
+  openTasks: number;
+  overdueTasks: number;
+  blockedTasks: number;
+  completionRate: number;
+}
+
+export interface WeeklyReview {
+  id: string;
+  weekStart: string;
+  goals: string;
+  wins: string;
+  blockers: string;
+  nextFocus: string;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -275,4 +381,9 @@ export interface DashboardData {
   heatmapData: HeatmapDay[];
   achievements: Achievement[];
   activeTasks: ActiveTask[];
+  attention: {
+    overdue: number;
+    blocked: number;
+    unplannedActive: number;
+  };
 }

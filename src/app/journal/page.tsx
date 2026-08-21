@@ -15,7 +15,7 @@ const MOODS = ["😊","💪","🤔","😎","😤","🌴","🎨","🧐","😴","�
 
 export default function JournalPage() {
   const { data: statusData, mutate } = useSWR("daily-summary", api.getDailySummaries);
-  const summaries: Summary[] = statusData?.weekSummaries ?? [];
+  const summaries: Summary[] = useMemo(() => statusData?.weekSummaries ?? [], [statusData?.weekSummaries]);
   const today = `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,"0")}-${String(new Date().getDate()).padStart(2,"0")}`;
 
   const [editing, setEditing] = useState<Summary | null>(null);
@@ -67,8 +67,7 @@ export default function JournalPage() {
 
   const handleDelete = async (date: string) => {
     if (!confirm("删除这条记录？")) return;
-    // Delete by saving empty content
-    await api.addDailySummary({ date, content: "", workHours: 0, mood: "" });
+    await api.deleteDailySummary(date);
     mutate();
   };
 

@@ -4,8 +4,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { taskService } from "@/core/services/service-factory";
-import { jsonBody, created } from "@/shared/api-helpers";
-import { wrapHandler } from "@/shared/api-helpers";
+import { jsonBody, created, wrapHandler } from "@/shared/api-helpers";
+import { parseTaskInput } from "@/shared/schemas";
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +17,7 @@ export const GET = wrapHandler(async () => {
 
 /** POST /api/tasks — Create a new task. */
 export const POST = wrapHandler(async (req: NextRequest) => {
-  const body = await jsonBody(req);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const id = taskService.createTask(body as any);
+  const body = parseTaskInput(await jsonBody(req));
+  const id = taskService.createTask(body);
   return created({ id });
 });

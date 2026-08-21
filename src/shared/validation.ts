@@ -55,13 +55,14 @@ export function requireId(value: unknown, entity: string): asserts value is stri
  */
 export function validateAiAction(
   action: { type: string; entity: string; data: Record<string, unknown> },
-  _userMessage: string,
+  userMessage: string,
 ): boolean {
   if (!action || typeof action !== "object") return false;
   // Must have a valid type
   if (!["create", "update", "delete", "query", "none"].includes(action.type)) return false;
   // none and query are always valid
   if (action.type === "none" || action.type === "query") return true;
+  if (typeof userMessage !== "string" || !userMessage.trim()) return false;
   // Write operations must have non-empty data
   if (!action.data || typeof action.data !== "object" || Object.keys(action.data).length === 0) return false;
   // update/delete must have at least one identifier

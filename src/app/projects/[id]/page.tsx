@@ -3,7 +3,7 @@
 import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
-import { api, type ProjectData, type TaskData } from "@/lib/api-client";
+import { api, type ProjectData, type TaskData, type MilestoneData, type RiskData, type SnapshotData } from "@/lib/api-client";
 import { PRIORITY_CONFIG, TASK_STATUS_CONFIG, PROJECT_STATUS_CONFIG, PROJECT_COLORS } from "@/lib/constants";
 import { getPriority, getTaskStatus } from "@/lib/constants";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { ArrowLeft, ExternalLink, CalendarDays, GitBranch, Plus, Search, Edit3, Trash2, ArrowUpDown, Hash, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, CalendarDays, GitBranch, Plus, Search, Edit3, Trash2, ArrowUpDown, Hash, X, Flag, Archive, History } from "lucide-react";
 import Link from "next/link";
 
 interface PageProps { params: Promise<{ id: string }>; }
@@ -30,6 +30,9 @@ export default function ProjectDetailPage({ params }: PageProps) {
   const { data: projects = [], mutate: mutateProjects } = useSWR<ProjectData[]>("projects", api.getProjects);
   const project = projects.find(p => p.id === id);
   const { data: detail, mutate: mutateDetail } = useSWR(project ? `proj-${id}` : null, () => api.getProjectTasks(id));
+  const { data: milestones = [], mutate: mutateMilestones } = useSWR<MilestoneData[]>(project ? `milestones-${id}` : null, () => api.getMilestones(id));
+  const { data: risks = [], mutate: mutateRisks } = useSWR<RiskData[]>(project ? `risks-${id}` : null, () => api.getRisks(id));
+  const { data: snapshots = [], mutate: mutateSnapshots } = useSWR<SnapshotData[]>(project ? `snapshots-${id}` : null, () => api.getSnapshots(id));
 
   const [search, setSearch] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("recent");
@@ -50,7 +53,6 @@ export default function ProjectDetailPage({ params }: PageProps) {
   if (!project) return <div className="p-6 text-sm text-muted-foreground">项目未找到</div>;
 
   const st = PROJECT_STATUS_CONFIG[project.status as keyof typeof PROJECT_STATUS_CONFIG];
-  const todoCount = tasks.filter(t=>t.status==="todo").length;
   const inProgressCount = tasks.filter(t=>t.status==="in_progress").length;
   const doneCount = tasks.filter(t=>t.status==="done").length;
   const completionRate = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
@@ -95,7 +97,8 @@ export default function ProjectDetailPage({ params }: PageProps) {
         </div>
         <div className="flex gap-1">
           <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setProjForm({ name: project.name, description: project.description, color: project.color, status: project.status, repoUrl: project.repoUrl, startDate: project.startDate?.split("T")[0] || "", targetDate: project.targetDate?.split("T")[0] || "" }); setShowProjEdit(true); }}><Edit3 className="h-4 w-4" /></Button>
-          <Button variant="ghost" size="icon" className="h-8 w-8 text-red-400" onClick={async () => { if (confirm("确定删除？")) { await api.deleteProject(id); router.push("/projects"); } }}><Trash2 className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="归档项目" onClick={async () => { if (confirm("归档项目后任务会保留并从活跃列表隐藏，继续？")) { await api.archiveProject(id); router.push("/projects"); } }}><Archive className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon" className="h-8 w-8 text-red-400" aria-label="永久删除项目" onClick={async () => { if (confirm("永久删除项目？任务会转入收件箱，无法撤销。")) { await api.deleteProject(id); router.push("/projects"); } }}><Trash2 className="h-4 w-4" /></Button>
         </div>
       </div>
 
@@ -113,6 +116,10 @@ export default function ProjectDetailPage({ params }: PageProps) {
         {project.startDate && <span className="flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />开始: {project.startDate.split("T")[0]}</span>}
         {project.targetDate && <span className="flex items-center gap-1"><GitBranch className="h-3.5 w-3.5" />截止: {project.targetDate.split("T")[0]}</span>}
       </div>
+
+      <ProjectMilestones projectId={id} milestones={milestones} mutate={mutateMilestones} />
+      <ProjectRisks projectId={id} risks={risks} mutate={mutateRisks} />
+      <ProjectSnapshots projectId={id} snapshots={snapshots} mutate={mutateSnapshots} />
 
       {/* Task Toolbar */}
       <div className="flex flex-col gap-2 sm:flex-row items-center justify-between">
@@ -199,4 +206,38 @@ export default function ProjectDetailPage({ params }: PageProps) {
       </Dialog>
     </div>
   );
+}
+
+function ProjectMilestones({ projectId, milestones, mutate }: { projectId: string; milestones: MilestoneData[]; mutate: () => Promise<unknown> }) {
+  const [title, setTitle] = useState("");
+  const [targetDate, setTargetDate] = useState("");
+  const add = async () => { if (!title.trim() || !targetDate) return; await api.createMilestone(projectId, { title, targetDate }); setTitle(""); setTargetDate(""); await mutate(); };
+  const toggle = async (milestone: MilestoneData) => { await api.updateMilestone(projectId, milestone.id, { status: milestone.status === "completed" ? "open" : "completed" }); await mutate(); };
+  const remove = async (milestone: MilestoneData) => { if (!confirm(`删除里程碑「${milestone.title}」？`)) return; await api.deleteMilestone(projectId, milestone.id); await mutate(); };
+  return <Card><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm"><Flag className="h-4 w-4" />里程碑</CardTitle></CardHeader><CardContent className="space-y-3">
+    {milestones.length === 0 && <p className="text-xs text-muted-foreground">还没有里程碑，先定义一个可交付节点。</p>}
+    {milestones.map((milestone) => <div key={milestone.id} className="flex items-center gap-2 rounded-lg border border-border/60 p-2"><button aria-label={`完成里程碑 ${milestone.title}`} onClick={() => void toggle(milestone)} className={`h-4 w-4 rounded-full border-2 ${milestone.status === "completed" ? "border-emerald-500 bg-emerald-500" : "border-muted-foreground/40"}`} /><div className="min-w-0 flex-1"><p className={`text-xs font-medium ${milestone.status === "completed" ? "line-through text-muted-foreground" : ""}`}>{milestone.title}</p><p className="text-[10px] text-muted-foreground">截止 {milestone.targetDate} · {milestone.progress}% · {milestone.completedTaskCount}/{milestone.taskCount} 关联任务</p></div><Button aria-label={`删除里程碑 ${milestone.title}`} variant="ghost" size="icon" className="h-7 w-7 text-red-400" onClick={() => void remove(milestone)}><Trash2 className="h-3 w-3" /></Button></div>)}
+    <div className="flex flex-col gap-2 sm:flex-row"><Input aria-label="里程碑标题" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="例如：发布 v1.0" className="h-8 text-xs" /><Input aria-label="里程碑截止日期" type="date" value={targetDate} onChange={(event) => setTargetDate(event.target.value)} onInput={(event) => setTargetDate(event.currentTarget.value)} className="h-8 text-xs sm:w-36" /><Button size="sm" className="h-8" onClick={() => void add()}><Plus className="mr-1 h-3 w-3" />添加</Button></div>
+  </CardContent></Card>;
+}
+
+function ProjectRisks({ projectId, risks, mutate }: { projectId: string; risks: RiskData[]; mutate: () => Promise<unknown> }) {
+  const [title, setTitle] = useState("");
+  const [impact, setImpact] = useState("3");
+  const [probability, setProbability] = useState("3");
+  const add = async () => { if (!title.trim()) return; await api.createRisk(projectId, { title, description: "", mitigation: "", owner: "", probability: Number(probability), impact: Number(impact), status: "open", dueDate: null }); setTitle(""); await mutate(); };
+  const resolve = async (risk: RiskData) => { await api.updateRisk(projectId, risk.id, { status: risk.status === "resolved" ? "open" : "resolved" }); await mutate(); };
+  return <Card><CardHeader className="pb-2"><CardTitle className="text-sm">⚠️ 项目风险</CardTitle></CardHeader><CardContent className="space-y-3">
+    {risks.length === 0 && <p className="text-xs text-muted-foreground">暂无登记风险。</p>}
+    {risks.map((risk) => <div key={risk.id} className="flex items-center gap-2 rounded-lg border border-border/60 p-2"><button aria-label={`${risk.status === "resolved" ? "重新打开" : "解决"}风险 ${risk.title}`} onClick={() => void resolve(risk)} className={`h-4 w-4 rounded-full border-2 ${risk.status === "resolved" ? "border-emerald-500 bg-emerald-500" : "border-red-400"}`} /><div className="min-w-0 flex-1"><p className={`text-xs font-medium ${risk.status === "resolved" ? "line-through text-muted-foreground" : ""}`}>{risk.title}</p><p className="text-[10px] text-muted-foreground">概率 {risk.probability}/5 · 影响 {risk.impact}/5 · {risk.status}</p></div><Button aria-label={`删除风险 ${risk.title}`} variant="ghost" size="icon" className="h-7 w-7 text-red-400" onClick={async () => { if (confirm(`删除风险「${risk.title}」？`)) { await api.deleteRisk(projectId, risk.id); await mutate(); } }}><Trash2 className="h-3 w-3" /></Button></div>)}
+    <div className="flex flex-col gap-2 sm:flex-row"><Input aria-label="风险标题" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="例如：第三方接口变更" className="h-8 flex-1 text-xs" /><Select value={probability} onValueChange={(value) => { if (value) setProbability(value); }}><SelectTrigger className="h-8 w-20 text-xs"><SelectValue /></SelectTrigger><SelectContent>{[1,2,3,4,5].map((value) => <SelectItem key={value} value={String(value)}>概率 {value}</SelectItem>)}</SelectContent></Select><Select value={impact} onValueChange={(value) => { if (value) setImpact(value); }}><SelectTrigger className="h-8 w-20 text-xs"><SelectValue /></SelectTrigger><SelectContent>{[1,2,3,4,5].map((value) => <SelectItem key={value} value={String(value)}>影响 {value}</SelectItem>)}</SelectContent></Select><Button size="sm" className="h-8" onClick={() => void add()}><Plus className="mr-1 h-3 w-3" />登记</Button></div>
+  </CardContent></Card>;
+}
+
+function ProjectSnapshots({ projectId, snapshots, mutate }: { projectId: string; snapshots: SnapshotData[]; mutate: () => Promise<unknown> }) {
+  const capture = async () => { await api.createSnapshot(projectId); await mutate(); };
+  return <Card><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm"><History className="h-4 w-4" />项目趋势快照</CardTitle></CardHeader><CardContent className="space-y-3">
+    <div className="flex items-center justify-between gap-2"><p className="text-xs text-muted-foreground">记录当前任务、逾期与阻塞数量，便于复盘项目变化。</p><Button size="sm" className="h-8 shrink-0" onClick={() => void capture()}>记录今日</Button></div>
+    {snapshots.length === 0 ? <p className="text-xs text-muted-foreground">还没有快照。</p> : <div className="overflow-x-auto"><table className="w-full min-w-[420px] text-left text-[10px]"><thead className="text-muted-foreground"><tr><th className="pb-1 font-normal">日期</th><th className="pb-1 font-normal">完成率</th><th className="pb-1 font-normal">任务</th><th className="pb-1 font-normal">逾期</th><th className="pb-1 font-normal">阻塞</th></tr></thead><tbody>{snapshots.slice(0, 7).map((snapshot) => <tr key={snapshot.id} className="border-t border-border/50"><td className="py-1.5">{snapshot.snapshotDate}</td><td className="py-1.5">{snapshot.completionRate}%</td><td className="py-1.5">{snapshot.completedTasks}/{snapshot.totalTasks}</td><td className="py-1.5 text-red-400">{snapshot.overdueTasks}</td><td className="py-1.5 text-amber-400">{snapshot.blockedTasks}</td></tr>)}</tbody></table></div>}
+  </CardContent></Card>;
 }

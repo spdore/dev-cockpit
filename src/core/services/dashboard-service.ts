@@ -33,54 +33,33 @@ export class DashboardService {
   getDashboardData(): DashboardData {
     const allTasks = this.taskRepo.findAll();
 
-    // Auto-check & unlock daily-hours achievements
-    this.checkDailyHourAchievements();
-
     return {
       todayTasks:    this.buildTodayTasks(allTasks),
       weekStats:     this.buildWeekStats(allTasks),
       statusStats:   this.buildStatusStats(),
-      heatmapData:   this.buildHeatmap(allTasks),
+      heatmapData:   this.buildHeatmap(),
       achievements:  this.achievementRepo.findAll(),
       activeTasks:   this.buildActiveTasks(allTasks),
+      attention: {
+        overdue: allTasks.filter((task) => task.status !== "done" && Boolean(task.dueDate && task.dueDate < toLocalDateString(new Date()))).length,
+        blocked: this.taskRepo.countOpenBlockers(),
+        unplannedActive: allTasks.filter((task) => (task.status === "in_progress" || task.status === "review") && task.focusDate !== toLocalDateString(new Date())).length,
+      },
     };
-  }
-
-  /** Check today's work hours and auto-unlock matching achievements. */
-  private checkDailyHourAchievements(): void {
-    const todayStr = toLocalDateString(new Date());
-    const today = this.dailySummaryRepo.findByDate(todayStr);
-    const todayHours = today?.workHours ?? 0;
-    if (todayHours <= 0) return;
-
-    const achievements = this.achievementRepo.findAll();
-    const now = new Date().toISOString();
-    for (const a of achievements) {
-      if (a.unlockedAt) continue; // already unlocked
-      if (a.conditionType === "daily_hours" && todayHours >= a.conditionValue) {
-        this.achievementRepo.unlock(a.id, now);
-      }
-    }
   }
 
   // ── Private helpers ──
 
   /**
    * Build today's focus list:
-   * All active tasks (in_progress + review), pinned first, then the rest.
+   * Explicitly selected tasks for today's date, ordered by focus_order.
    */
   private buildTodayTasks(tasks: Task[]): FocusTask[] {
-    const active = tasks.filter(t => t.status === "in_progress" || t.status === "review");
-    const pinned = active.filter(t => t.todayOrder != null).sort((a, b) => (a.todayOrder ?? 99) - (b.todayOrder ?? 99));
-    const unpinned = active.filter(t => t.todayOrder == null);
-
-    const seen = new Set(pinned.map(t => t.id));
-    const result = [...pinned];
-    for (const t of unpinned) {
-      if (!seen.has(t.id)) { result.push(t); seen.add(t.id); }
-    }
-
-    return result as unknown as FocusTask[];
+    const today = toLocalDateString(new Date());
+    return tasks
+      .filter((task) => task.focusDate === today && task.status !== "done")
+      .sort((a, b) => (a.focusOrder ?? a.todayOrder ?? 999) - (b.focusOrder ?? b.todayOrder ?? 999))
+      .map((task) => task as unknown as FocusTask);
   }
 
   /** Compute this week's completion statistics. */
@@ -90,14 +69,15 @@ export class DashboardService {
     weekStart.setDate(now.getDate() - (now.getDay() || 7) + 1);
     weekStart.setHours(0, 0, 0, 0);
 
-    const thisWeekTasks = tasks.filter(t => {
-      if (!t.completedAt) return true;
-      return new Date(t.completedAt) >= weekStart;
+    const thisWeekTasks = tasks.filter((task) => {
+      const createdThisWeek = new Date(task.createdAt) >= weekStart;
+      const completedThisWeek = Boolean(task.completedAt && new Date(task.completedAt) >= weekStart);
+      return createdThisWeek || completedThisWeek;
     });
 
     const completed = thisWeekTasks.filter(t => t.status === "done").length;
-    const inProgress = thisWeekTasks.filter(t => t.status === "in_progress").length;
-    const pending = thisWeekTasks.filter(t => !["done", "in_progress"].includes(t.status)).length;
+    const inProgress = thisWeekTasks.filter(t => ["in_progress", "review"].includes(t.status)).length;
+    const pending = thisWeekTasks.filter(t => !["done", "in_progress", "review"].includes(t.status)).length;
     const total = thisWeekTasks.length;
     const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
 
@@ -106,13 +86,13 @@ export class DashboardService {
     const todayProjects = new Map<string, { projectId: string; projectName: string; projectColor: string; completedToday: number }>();
     for (const t of tasks) {
       if (t.status === "done" && t.completedAt?.startsWith(today)) {
-        const key = t.projectId;
+        const key = t.projectId ?? "inbox";
         const entry = todayProjects.get(key);
         if (entry) {
           entry.completedToday++;
         } else {
           todayProjects.set(key, {
-            projectId: t.projectId,
+            projectId: key,
             projectName: t.project.name,
             projectColor: t.project.color,
             completedToday: 1,
@@ -131,7 +111,7 @@ export class DashboardService {
   }
 
   /** Build the last 90 days activity heatmap from daily work hours. */
-  private buildHeatmap(_tasks: Task[]): HeatmapDay[] {
+  private buildHeatmap(): HeatmapDay[] {
     // Aggregate work hours per day from daily summaries
     const summaries = this.dailySummaryRepo.findRecent(90);
     const hoursMap = new Map<string, number>();

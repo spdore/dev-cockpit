@@ -1,108 +1,69 @@
-/**
- * Project data-access repository.
- *
- * Encapsulates all SQL queries related to the projects table.
- */
-
+/** Project data-access repository. */
 import { BaseRepository } from "./base-repository";
 import { mapProject } from "@/shared/mappers";
 import type { Project, CreateProjectInput, UpdateProjectInput } from "@/core/entities";
 
 export class ProjectRepository extends BaseRepository {
-  /** Retrieve all projects with computed task stats. */
-  findAll(): Project[] {
-    const rows = this.db
-      .prepare(
-        `SELECT p.*,
-                COUNT(t.id) AS task_count,
-                ROUND(AVG(CASE WHEN t.status = 'done' THEN 100 ELSE 0 END)) AS completion_rate
-         FROM projects p
-         LEFT JOIN tasks t ON t.project_id = p.id
-         GROUP BY p.id
-         ORDER BY p.created_at`
-      )
-      .all() as Record<string, unknown>[];
+  findAll(options: { includeArchived?: boolean } = {}): Project[] {
+    const where = options.includeArchived ? "" : "WHERE p.archived_at IS NULL";
+    const rows = this.db.prepare(`
+      SELECT p.*, COUNT(t.id) AS task_count,
+        COALESCE(ROUND(AVG(CASE WHEN t.status = 'done' THEN 100 ELSE 0 END)), 0) AS completion_rate
+      FROM projects p LEFT JOIN tasks t ON t.project_id = p.id AND t.archived_at IS NULL
+      ${where} GROUP BY p.id ORDER BY p.created_at
+    `).all() as Record<string, unknown>[];
     return rows.map(mapProject);
   }
 
-  /** Find a single project by ID. Returns undefined if not found. */
-  findById(id: string): Project | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT p.*,
-                COUNT(t.id) AS task_count,
-                ROUND(AVG(CASE WHEN t.status = 'done' THEN 100 ELSE 0 END)) AS completion_rate
-         FROM projects p
-         LEFT JOIN tasks t ON t.project_id = p.id
-         WHERE p.id = ?
-         GROUP BY p.id`
-      )
-      .get(id) as Record<string, unknown> | undefined;
+  findById(id: string, options: { includeArchived?: boolean } = {}): Project | undefined {
+    const archived = options.includeArchived ? "" : "AND p.archived_at IS NULL";
+    const row = this.db.prepare(`
+      SELECT p.*, COUNT(t.id) AS task_count,
+        COALESCE(ROUND(AVG(CASE WHEN t.status = 'done' THEN 100 ELSE 0 END)), 0) AS completion_rate
+      FROM projects p LEFT JOIN tasks t ON t.project_id = p.id AND t.archived_at IS NULL
+      WHERE p.id = ? ${archived} GROUP BY p.id
+    `).get(id) as Record<string, unknown> | undefined;
     return row ? mapProject(row) : undefined;
   }
 
-  /** Get the first project (used as fallback for uncategorized tasks). */
   findFirst(): Project | undefined {
-    const rows = this.findAll();
-    return rows.length > 0 ? rows[0] : undefined;
+    return this.findAll()[0];
   }
 
-  /** Create a new project. Returns the generated ID. */
   create(input: CreateProjectInput): string {
-    const id = input.name
-      ? `proj-${crypto.randomUUID().slice(0, 8)}`
-      : this.generateId("proj");
-
-    this.db
-      .prepare(
-        `INSERT INTO projects (id, name, description, color, status, repo_url, start_date, target_date)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        id,
-        input.name,
-        input.description ?? "",
-        input.color ?? "#8B5CF6",
-        input.status ?? "active",
-        input.repoUrl ?? "",
-        input.startDate ?? null,
-        input.targetDate ?? null
-      );
+    const id = this.generateId("proj");
+    this.db.prepare(`INSERT INTO projects (id,name,description,color,status,repo_url,start_date,target_date) VALUES (?,?,?,?,?,?,?,?)`)
+      .run(id, input.name.trim(), input.description ?? "", input.color ?? "#8B5CF6", input.status ?? "active", input.repoUrl ?? "", input.startDate ?? null, input.targetDate ?? null);
     return id;
   }
 
-  /** Update fields of an existing project. Throws if project not found. */
   update(id: string, input: UpdateProjectInput): void {
-    const allowed = ["name", "description", "color", "status", "repo_url", "start_date", "target_date"] as const;
-    const sets: string[] = [];
-    const vals: unknown[] = [];
-
     const inputMap: Record<string, unknown> = {
-      name: input.name,
-      description: input.description,
-      color: input.color,
-      status: input.status,
-      repo_url: input.repoUrl,
-      start_date: input.startDate,
-      target_date: input.targetDate,
+      name: input.name, description: input.description, color: input.color, status: input.status,
+      repo_url: input.repoUrl, start_date: input.startDate, target_date: input.targetDate, archived_at: input.archivedAt,
     };
-
-    for (const col of allowed) {
-      if (inputMap[col] !== undefined) {
-        sets.push(`${col} = ?`);
-        vals.push(inputMap[col]);
-      }
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    for (const [column, value] of Object.entries(inputMap)) {
+      if (value !== undefined) { sets.push(`${column} = ?`); values.push(value); }
     }
-
-    if (sets.length === 0) return;
-
+    if (!sets.length) return;
     sets.push("updated_at = datetime('now')");
-    vals.push(id);
-    const result = this.db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...vals);
+    values.push(id);
+    const result = this.db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...values);
     this.assertAffected(result, "项目");
   }
 
-  /** Delete a project and its associated tasks (CASCADE). */
+  archive(id: string): void {
+    const result = this.db.prepare("UPDATE projects SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND archived_at IS NULL").run(id);
+    this.assertAffected(result, "项目");
+  }
+
+  restore(id: string): void {
+    const result = this.db.prepare("UPDATE projects SET archived_at = NULL, updated_at = datetime('now') WHERE id = ? AND archived_at IS NOT NULL").run(id);
+    this.assertAffected(result, "项目");
+  }
+
   delete(id: string): void {
     const result = this.db.prepare("DELETE FROM projects WHERE id = ?").run(id);
     this.assertAffected(result, "项目");

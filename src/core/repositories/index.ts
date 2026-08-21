@@ -10,3 +10,5 @@ export { AchievementRepository } from "./achievement-repository";
 export { DailySummaryRepository } from "./daily-summary-repository";
 export { ChatRepository } from "./chat-repository";
 export { SettingsRepository } from "./settings-repository";
+export { ProductivityRepository } from "./productivity-repository";
+export { AuditRepository } from "./audit-repository";

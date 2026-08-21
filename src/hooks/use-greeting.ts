@@ -10,9 +10,11 @@ import { getGreeting } from "@/shared/config";
 import { formatDateCN } from "@/shared/date-utils";
 
 export function useGreeting() {
-  const [mounted, setMounted] = useState(false);
   const [greeting, setGreeting] = useState<ReturnType<typeof getGreeting>>({ text: "", emoji: "" });
   const [dateStr, setDateStr] = useState("");
+  // The initial values are intentionally blank on both server and client;
+  // the first effect tick fills them after hydration.
+  const mounted = true;
 
   useEffect(() => {
     const tick = () => {
@@ -20,7 +22,6 @@ export function useGreeting() {
       setDateStr(formatDateCN());
     };
     tick();
-    setMounted(true);
     const timer = setInterval(tick, 60_000);
     return () => clearInterval(timer);
   }, []);

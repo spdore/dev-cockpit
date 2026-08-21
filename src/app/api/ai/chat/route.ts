@@ -6,21 +6,25 @@
  */
 import { NextRequest } from "next/server";
 import { AI_SYSTEM_PROMPT } from "@/shared/config";
-import { getProvider, DEFAULT_PROVIDER } from "@/lib/ai-providers";
+import { getProvider, DEFAULT_PROVIDER, resolveModel } from "@/lib/ai-providers";
+import { settingsService } from "@/core/services/service-factory";
 
 export async function POST(req: NextRequest) {
-  let body: { message?: string; provider?: string; model?: string; apiKey?: string } = {};
+  let body: { message?: string; provider?: string; model?: string } = {};
   try {
     body = await req.json();
-    if (!body.apiKey) return sseError("请在设置中填写 API Key");
+    if (!body.message?.trim()) return sseError("请输入消息");
+    if (body.message.length > 50000) return sseError("消息长度不能超过 50000 个字符");
   } catch {
     return sseError("请求格式错误");
   }
 
   const provider = getProvider(body.provider || DEFAULT_PROVIDER);
   if (!provider) return sseError(`不支持的 AI 提供商: ${body.provider}`);
+  const apiKey = settingsService.getApiKey(provider.key);
+  if (!apiKey) return sseError(`请在设置中配置 ${provider.name} API Key`);
 
-  const model = body.model || provider.defaultModel;
+  const model = resolveModel(provider, body.model);
   const userMsg = body.message || "";
 
   const encoder = new TextEncoder();
@@ -28,13 +32,17 @@ export async function POST(req: NextRequest) {
     async start(controller) {
       let fullText = "";
       try {
-        const { url, init } = provider.buildRequest(model, body.apiKey!, AI_SYSTEM_PROMPT, userMsg);
+        const { url, init } = provider.buildRequest(model, apiKey, AI_SYSTEM_PROMPT, userMsg);
         const apiRes = await fetch(url, init);
 
         if (!apiRes.ok) {
           let errMsg = `${provider.name} API 错误 (${apiRes.status})`;
-          try { const ej = await apiRes.json(); errMsg = ej?.error?.message || errMsg; } catch {}
-          enqueue(controller, encoder, { type: "error", error: errMsg });
+          try {
+            const ej = await apiRes.json() as { error?: { message?: unknown } | string; message?: unknown };
+            const providerMessage = typeof ej?.error === "string" ? ej.error : ej?.error && typeof ej.error === "object" ? ej.error.message : ej?.message;
+            if (typeof providerMessage === "string" && providerMessage.trim()) errMsg = providerMessage;
+          } catch {}
+          enqueue(controller, encoder, { type: "error", error: redactProviderError(errMsg, apiKey) });
           controller.close();
           return;
         }
@@ -58,7 +66,14 @@ export async function POST(req: NextRequest) {
             const jsonStr = line.slice(6).trim();
             if (!jsonStr || jsonStr === "[DONE]") continue;
             try {
-              const chunk = JSON.parse(jsonStr);
+              const chunk = JSON.parse(jsonStr) as Record<string, unknown>;
+              const streamError = chunk.type === "error" && chunk.error && typeof chunk.error === "object"
+                ? (chunk.error as { message?: unknown }).message
+                : undefined;
+              if (typeof streamError === "string") {
+                enqueue(controller, encoder, { type: "error", error: redactProviderError(streamError, apiKey) });
+                return;
+              }
               const text = provider.parseToken(chunk);
               if (!text) continue;
               fullText += text;
@@ -99,13 +114,13 @@ export async function POST(req: NextRequest) {
         }
         enqueue(controller, encoder, { type: "done", ...actionPayload });
       } catch (err) {
-        enqueue(controller, encoder, { type: "error", error: err instanceof Error ? err.message : "未知错误" });
+        enqueue(controller, encoder, { type: "error", error: redactProviderError(err instanceof Error ? err.message : "未知错误", apiKey) });
       } finally { controller.close(); }
     },
   });
 
   return new Response(stream, {
-    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no" },
+    headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "Connection": "keep-alive", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff" },
   });
 }
 
@@ -113,5 +128,12 @@ function enqueue(ctrl: ReadableStreamDefaultController, enc: TextEncoder, data: 
   ctrl.enqueue(enc.encode(`data: ${JSON.stringify(data)}\n\n`));
 }
 function sseError(msg: string) {
-  return new Response(`data: ${JSON.stringify({ type: "error", error: msg })}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+  return new Response(`data: ${JSON.stringify({ type: "error", error: msg })}\n\n`, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+}
+
+function redactProviderError(message: string, apiKey: string): string {
+  const candidates = [apiKey, encodeURIComponent(apiKey)].filter(Boolean);
+  let redacted = message;
+  for (const candidate of candidates) redacted = redacted.split(candidate).join("[已隐藏]");
+  return redacted.length > 1000 ? `${redacted.slice(0, 1000)}…` : redacted;
 }

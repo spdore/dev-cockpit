@@ -60,6 +60,7 @@ export function Topbar() {
         {/* Cmd+K Search Trigger */}
         <Tooltip>
           <TooltipTrigger
+            aria-label="打开命令搜索"
             className="inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs text-muted-foreground hover:bg-muted transition-colors"
             onClick={() => setCommandPaletteOpen(true)}
           >
@@ -76,7 +77,7 @@ export function Topbar() {
 
         {/* Theme Toggle */}
         <DropdownMenu>
-          <DropdownMenuTrigger className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted transition-colors">
+          <DropdownMenuTrigger aria-label="切换主题" className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted transition-colors">
             {themeIcon}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-32">

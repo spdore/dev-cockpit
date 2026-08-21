@@ -33,6 +33,11 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# local secrets and credentials
+*.key
+*.secret
+*.credentials
+
 # vercel
 .vercel
 
@@ -44,7 +49,12 @@ next-env.d.ts
 database/*
 !database/schema.sql
 *.db
+*.sqlite
+*.sqlite3
 *.db-shm
 *.db-wal
+*.db-journal
+database/.devcockpit-secret
+database/archives/
 
 /src/generated/prisma
